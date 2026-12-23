@@ -1,0 +1,36 @@
+import mongoose, { Schema, Document, Model } from "mongoose";
+
+export interface IAdminUser extends Document {
+  fullName: string;
+  email: string;
+  passwordHash: string;
+  role: "SUPER_ADMIN" | "ADMIN" | "VIEWER";
+  status: "ACTIVE" | "INACTIVE";
+  lastLoginAt?: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const AdminUserSchema = new Schema<IAdminUser>(
+  {
+    fullName: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: {
+      type: String,
+      enum: ["SUPER_ADMIN", "ADMIN", "VIEWER"],
+      default: "ADMIN",
+    },
+    status: {
+      type: String,
+      enum: ["ACTIVE", "INACTIVE"],
+      default: "ACTIVE",
+    },
+    lastLoginAt: { type: Date },
+  },
+  { timestamps: true }
+);
+
+export const AdminUser: Model<IAdminUser> =
+  mongoose.models.AdminUser || mongoose.model<IAdminUser>("AdminUser", AdminUserSchema);
+

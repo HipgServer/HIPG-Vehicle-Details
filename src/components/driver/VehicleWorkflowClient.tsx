@@ -1,0 +1,1010 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  Car,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Fuel,
+  Gauge,
+  Loader2,
+  ShieldAlert,
+  Sparkles,
+  Truck,
+  User,
+  Wrench,
+  XCircle,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Textarea } from "@/components/ui/input";
+import { DriverSearchSelect, type DriverOption } from "./DriverSearchSelect";
+import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
+import { ImageCaptureInput } from "./ImageCaptureInput";
+import { cn } from "@/lib/utils";
+
+interface VehicleData {
+  _id: string;
+  vehicleNumber: string;
+  vehicleType: string;
+  brand: string;
+  model: string;
+  fuelType: string;
+  tankCapacity: number;
+  status: string;
+  description?: string;
+}
+
+interface ActiveTripData {
+  _id: string;
+  tripId: string;
+  tripDate: string;
+  tripStartTimestamp: string;
+  tripStartColomboDate: string;
+  tripStartColomboTime: string;
+  startFuelLevel: FuelLevelOption;
+  startFuelPercentage: number;
+  startOdometer: number;
+  tripStatus: string;
+  driver: {
+    _id: string;
+    fullName: string;
+    employeeId: string;
+  } | null;
+}
+
+interface LookupResponse {
+  vehicle: VehicleData;
+  settings: {
+    requireOdometerPhoto: boolean;
+    maxImageSizeMb: number;
+  };
+  serverTime: {
+    colomboDate: string;
+    colomboTime: string;
+    iso: string;
+  };
+  activeTrip: ActiveTripData | null;
+}
+
+type WorkflowStage =
+  | "LOADING"
+  | "ERROR"
+  | "VEHICLE_DETAILS"
+  | "SELECT_DRIVER"
+  | "NEW_TRIP"
+  | "ACTIVE_TRIP_SAME_DRIVER"
+  | "COMPLETE_MY_TRIP"
+  | "PREVIOUS_TRIP_UNFINISHED"
+  | "PREVIOUS_TRIP_COMPLETED_PROMPT"
+  | "TRIP_COMPLETED_SUCCESS";
+
+const CLEANING_OPTIONS = [
+  {
+    value: "Cleaned" as const,
+    label: "Cleaned",
+    icon: Sparkles,
+    activeBg: "bg-emerald-50 border-emerald-500 text-emerald-700",
+    dot: "bg-emerald-500",
+  },
+  {
+    value: "Washed" as const,
+    label: "Washed",
+    icon: Droplets,
+    activeBg: "bg-blue-50 border-blue-500 text-blue-700",
+    dot: "bg-blue-500",
+  },
+  {
+    value: "Need to Wash" as const,
+    label: "Need Wash",
+    icon: AlertTriangle,
+    activeBg: "bg-amber-50 border-amber-500 text-amber-700",
+    dot: "bg-amber-500",
+  },
+  {
+    value: "Not Cleaned" as const,
+    label: "Not Cleaned",
+    icon: XCircle,
+    activeBg: "bg-red-50 border-red-500 text-red-700",
+    dot: "bg-red-500",
+  },
+];
+
+export function VehicleWorkflowClient({ token }: { token: string }) {
+  const [stage, setStage] = useState<WorkflowStage>("LOADING");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [data, setData] = useState<LookupResponse | null>(null);
+  const [selectedDriver, setSelectedDriver] = useState<DriverOption | null>(null);
+
+  // Start trip fields
+  const [startFuelLevel, setStartFuelLevel] = useState<FuelLevelOption>("1/2");
+  const [startFuelPct, setStartFuelPct] = useState(50);
+  const [startOdometer, setStartOdometer] = useState("");
+  const [startFuelNotes, setStartFuelNotes] = useState("");
+  const [startFuelImage, setStartFuelImage] = useState<File | null>(null);
+  const [startOdometerImage, setStartOdometerImage] = useState<File | null>(null);
+
+  // Complete trip fields
+  const [endFuelLevel, setEndFuelLevel] = useState<FuelLevelOption>("3/4");
+  const [endFuelPct, setEndFuelPct] = useState(75);
+  const [endOdometer, setEndOdometer] = useState("");
+  const [endFuelImage, setEndFuelImage] = useState<File | null>(null);
+  const [endOdometerImage, setEndOdometerImage] = useState<File | null>(null);
+  const [fuelAdded, setFuelAdded] = useState(false);
+  const [fuelQuantity, setFuelQuantity] = useState("");
+  const [fuelType, setFuelType] = useState("");
+  const [fuelReceiptImage, setFuelReceiptImage] = useState<File | null>(null);
+  const [cleaningStatus, setCleaningStatus] = useState<
+    "Cleaned" | "Washed" | "Need to Wash" | "Not Cleaned"
+  >("Cleaned");
+  const [cleaningNotes, setCleaningNotes] = useState("");
+  const [cleaningImage, setCleaningImage] = useState<File | null>(null);
+  const [vehicleCondition, setVehicleCondition] = useState<
+    "Good" | "Minor Issue" | "Damaged" | "Requires Maintenance"
+  >("Good");
+  const [problemDescription, setProblemDescription] = useState("");
+  const [conditionImage, setConditionImage] = useState<File | null>(null);
+  const [specialNotes, setSpecialNotes] = useState("");
+
+  const [submitting, setSubmitting] = useState(false);
+  const [lastCompletedDistance, setLastCompletedDistance] = useState<number | null>(null);
+  const [lastCompletedMessage, setLastCompletedMessage] = useState("");
+
+  const loadVehicle = useCallback(async (skipDetailsIfNoTrip = false) => {
+    setStage("LOADING");
+    try {
+      const decoded = decodeURIComponent(token);
+      const query = decoded.startsWith("manual-")
+        ? `vehicleNumber=${encodeURIComponent(decoded.replace(/^manual-/, ""))}`
+        : `token=${encodeURIComponent(decoded)}`;
+
+      const res = await fetch(`/api/vehicles/lookup?${query}`, { cache: "no-store" });
+      const json = await res.json();
+
+      if (!res.ok) {
+        setErrorMsg(json.error || "Unable to identify vehicle.");
+        setStage("ERROR");
+        return;
+      }
+
+      setData(json);
+      setFuelType(json.vehicle.fuelType || "Diesel");
+
+      if (!json.activeTrip) {
+        setStage(skipDetailsIfNoTrip ? "SELECT_DRIVER" : "VEHICLE_DETAILS");
+      } else {
+        setStage("VEHICLE_DETAILS");
+      }
+    } catch {
+      setErrorMsg("Network error while connecting to server.");
+      setStage("ERROR");
+    }
+  }, [token]);
+
+  useEffect(() => {
+    loadVehicle();
+  }, [loadVehicle]);
+
+  const resetCompleteForm = () => {
+    setEndFuelLevel("3/4");
+    setEndFuelPct(75);
+    setEndOdometer("");
+    setEndFuelImage(null);
+    setEndOdometerImage(null);
+    setFuelAdded(false);
+    setFuelQuantity("");
+    setFuelReceiptImage(null);
+    setCleaningStatus("Cleaned");
+    setCleaningNotes("");
+    setCleaningImage(null);
+    setVehicleCondition("Good");
+    setProblemDescription("");
+    setConditionImage(null);
+    setSpecialNotes("");
+  };
+
+  const handleStartTrip = async () => {
+    if (!data?.vehicle || !selectedDriver) {
+      toast.error("Please select your name first.");
+      return;
+    }
+    if (!startFuelImage) {
+      toast.error("Starting fuel meter photo is required.");
+      return;
+    }
+    if (!startOdometer || Number(startOdometer) < 0) {
+      toast.error("Please enter a valid starting odometer reading.");
+      return;
+    }
+    if (data.settings.requireOdometerPhoto && !startOdometerImage) {
+      toast.error("Starting odometer photo is required.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append("vehicleId", data.vehicle._id);
+      fd.append("driverId", selectedDriver._id);
+      fd.append("startFuelLevel", startFuelLevel);
+      fd.append("startFuelPercentage", String(startFuelPct));
+      fd.append("startOdometer", startOdometer);
+      fd.append("startFuelNotes", startFuelNotes);
+      fd.append("idempotencyKey", `start-${data.vehicle._id}-${Date.now()}`);
+      fd.append("startFuelImage", startFuelImage);
+      if (startOdometerImage) fd.append("startOdometerImage", startOdometerImage);
+
+      const res = await fetch("/api/trips/start", { method: "POST", body: fd });
+      const json = await res.json();
+
+      if (!res.ok) {
+        toast.error(json.error || "Failed to start trip.");
+        if (json.code === "ACTIVE_TRIP_EXISTS") await loadVehicle();
+        return;
+      }
+
+      toast.success("Vehicle trip started successfully.");
+      await loadVehicle();
+      setStage("ACTIVE_TRIP_SAME_DRIVER");
+    } catch {
+      toast.error("Upload or network error. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteTrip = async (isCrossDriver: boolean) => {
+    if (!data?.activeTrip || !selectedDriver) {
+      toast.error("Please select your name to complete this trip.");
+      return;
+    }
+    if (!endFuelImage) {
+      toast.error("Ending fuel meter / dashboard image is required.");
+      return;
+    }
+    const endOdoNum = Number(endOdometer);
+    if (!endOdometer || Number.isNaN(endOdoNum) || endOdoNum < data.activeTrip.startOdometer) {
+      toast.error(`Ending odometer must be at least ${data.activeTrip.startOdometer} km.`);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append("tripId", data.activeTrip._id);
+      fd.append("completingDriverId", selectedDriver._id);
+      fd.append("endFuelLevel", endFuelLevel);
+      fd.append("endFuelPercentage", String(endFuelPct));
+      fd.append("endOdometer", endOdometer);
+      fd.append("fuelAdded", String(fuelAdded));
+      if (fuelAdded) {
+        fd.append("fuelQuantity", fuelQuantity || "0");
+        fd.append("fuelType", fuelType || data.vehicle.fuelType);
+      }
+      fd.append("cleaningStatus", cleaningStatus);
+      fd.append("cleaningNotes", cleaningNotes);
+      fd.append("vehicleCondition", vehicleCondition);
+      fd.append("problemDescription", problemDescription);
+      fd.append("specialNotes", specialNotes);
+      fd.append("idempotencyKey", `complete-${data.activeTrip._id}-${Date.now()}`);
+      fd.append("endFuelImage", endFuelImage);
+      if (endOdometerImage) fd.append("endOdometerImage", endOdometerImage);
+      if (fuelReceiptImage) fd.append("fuelReceiptImage", fuelReceiptImage);
+      if (cleaningImage) fd.append("cleaningImage", cleaningImage);
+      if (conditionImage) fd.append("conditionImage", conditionImage);
+
+      const res = await fetch("/api/trips/complete", { method: "POST", body: fd });
+      const json = await res.json();
+
+      if (!res.ok) {
+        toast.error(json.error || "Failed to complete trip.");
+        return;
+      }
+
+      setLastCompletedDistance(endOdoNum - data.activeTrip.startOdometer);
+      setLastCompletedMessage(json.message);
+      toast.success(json.message);
+      resetCompleteForm();
+      setStage(isCrossDriver ? "PREVIOUS_TRIP_COMPLETED_PROMPT" : "TRIP_COMPLETED_SUCCESS");
+    } catch {
+      toast.error("Failed to upload images or complete trip. Please retry.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (stage === "LOADING") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f4f7fc] p-6">
+        <Loader2 className="h-9 w-9 animate-spin text-[#1565d8]" />
+        <p className="text-sm font-semibold text-slate-600">
+          Identifying vehicle...
+        </p>
+      </div>
+    );
+  }
+
+  if (stage === "ERROR" || !data) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-5 bg-[#f4f7fc]">
+        <div className="rounded-3xl bg-white p-6 text-center shadow-sm border border-red-200 space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-red-600">
+            <AlertTriangle className="h-7 w-7" />
+          </div>
+          <h2 className="text-lg font-bold text-[#0b1f3a]">Vehicle Not Found</h2>
+          <p className="text-sm text-slate-600">{errorMsg}</p>
+          <Link href="/" className="block">
+            <Button className="w-full" size="lg">
+              Back to Home
+            </Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const { vehicle, activeTrip, serverTime, settings } = data;
+
+  const headerTitle: Record<WorkflowStage, string> = {
+    LOADING: "",
+    ERROR: "",
+    VEHICLE_DETAILS: "Vehicle Details",
+    SELECT_DRIVER: "Select Driver",
+    NEW_TRIP: "Start Trip",
+    ACTIVE_TRIP_SAME_DRIVER: "Trip In Progress",
+    COMPLETE_MY_TRIP: "Complete Trip",
+    PREVIOUS_TRIP_UNFINISHED: "Previous Trip",
+    PREVIOUS_TRIP_COMPLETED_PROMPT: "Success",
+    TRIP_COMPLETED_SUCCESS: "Success",
+  };
+
+  const handleBack = () => {
+    if (stage === "SELECT_DRIVER") setStage("VEHICLE_DETAILS");
+    else if (stage === "NEW_TRIP") setStage("SELECT_DRIVER");
+    else if (stage === "COMPLETE_MY_TRIP") setStage("ACTIVE_TRIP_SAME_DRIVER");
+    else if (stage === "PREVIOUS_TRIP_UNFINISHED" || stage === "ACTIVE_TRIP_SAME_DRIVER")
+      setStage("SELECT_DRIVER");
+    else window.location.href = "/";
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f4f7fc] pb-10">
+      {/* Clean White Mobile Top Bar matching reference mockup */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100">
+        <div className="mx-auto flex max-w-md items-center gap-3 px-4 py-3.5">
+          <button
+            type="button"
+            onClick={handleBack}
+            className="rounded-full p-1.5 text-[#0b1f3a] hover:bg-slate-100 cursor-pointer"
+            aria-label="Back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="flex-1 text-center pr-8 text-base font-extrabold text-[#0b1f3a]">
+            {headerTitle[stage]}
+          </h1>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-md p-4 space-y-4">
+        {/* STEP 1: VEHICLE DETAILS */}
+        {stage === "VEHICLE_DETAILS" && (
+          <div className="space-y-4">
+            <div className="flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-4 py-1.5 text-xs font-bold text-emerald-700">
+                <CheckCircle2 className="h-4 w-4" />
+                Vehicle Identified
+              </span>
+            </div>
+
+            <div className="overflow-hidden rounded-3xl bg-white shadow-sm border border-slate-200/80">
+              <img
+                src="/images/truck-hero.jpg"
+                alt={vehicle.vehicleNumber}
+                className="h-44 w-full object-cover"
+              />
+              <div className="p-5 space-y-4">
+                <div className="text-center">
+                  <h2 className="text-2xl font-extrabold tracking-tight text-[#0b1f3a]">
+                    {vehicle.vehicleNumber}
+                  </h2>
+                  {activeTrip && (
+                    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-0.5 text-[11px] font-bold text-amber-800">
+                      <AlertTriangle className="h-3 w-3" />
+                      Active Trip in Progress ({activeTrip.driver?.fullName})
+                    </span>
+                  )}
+                </div>
+
+                <div className="divide-y divide-slate-100 text-sm">
+                  {[
+                    { icon: Truck, label: "Vehicle Type", value: vehicle.vehicleType },
+                    { icon: Car, label: "Brand", value: vehicle.brand },
+                    { icon: Gauge, label: "Model", value: vehicle.model },
+                    { icon: Fuel, label: "Fuel Type", value: vehicle.fuelType },
+                    { icon: Droplets, label: "Tank Capacity", value: `${vehicle.tankCapacity} L` },
+                  ].map((row) => {
+                    const Icon = row.icon;
+                    return (
+                      <div
+                        key={row.label}
+                        className="flex items-center justify-between py-2.5"
+                      >
+                        <span className="flex items-center gap-2.5 text-slate-600 font-medium">
+                          <Icon className="h-4 w-4 text-[#1565d8]" />
+                          {row.label}
+                        </span>
+                        <span className="font-bold text-[#0b1f3a]">{row.value}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base"
+              onClick={() => setStage("SELECT_DRIVER")}
+            >
+              Continue
+            </Button>
+          </div>
+        )}
+
+        {/* STEP 2: SELECT DRIVER */}
+        {stage === "SELECT_DRIVER" && (
+          <div className="space-y-4">
+            <DriverSearchSelect
+              inlineList
+              value={selectedDriver?._id || ""}
+              onSelect={setSelectedDriver}
+              placeholder="Search driver..."
+            />
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base"
+              disabled={!selectedDriver}
+              onClick={() => {
+                if (!selectedDriver) return;
+                if (!activeTrip) {
+                  setStage("NEW_TRIP");
+                } else if (
+                  activeTrip.driver &&
+                  selectedDriver._id === activeTrip.driver._id
+                ) {
+                  setStage("ACTIVE_TRIP_SAME_DRIVER");
+                } else {
+                  setStage("PREVIOUS_TRIP_UNFINISHED");
+                }
+              }}
+            >
+              Next
+            </Button>
+          </div>
+        )}
+
+        {/* STEP 3A: START TRIP (NO ACTIVE TRIP) */}
+        {stage === "NEW_TRIP" && selectedDriver && (
+          <div className="space-y-4">
+            {/* Light Blue Trip Information Summary */}
+            <div className="rounded-3xl bg-[#edf4ff] border border-blue-100 p-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#1565d8]">
+                Trip Information
+              </p>
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center gap-3">
+                  <Truck className="h-4 w-4 text-[#1565d8]" />
+                  <div>
+                    <p className="text-[11px] text-slate-500">Vehicle</p>
+                    <p className="font-bold text-[#0b1f3a]">{vehicle.vehicleNumber}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <User className="h-4 w-4 text-[#1565d8]" />
+                  <div>
+                    <p className="text-[11px] text-slate-500">Driver</p>
+                    <p className="font-bold text-[#0b1f3a]">
+                      {selectedDriver.fullName}{" "}
+                      <span className="text-xs font-normal text-slate-500">
+                        ({selectedDriver.employeeId})
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="flex items-center gap-2.5">
+                    <Calendar className="h-4 w-4 text-[#1565d8]" />
+                    <div>
+                      <p className="text-[11px] text-slate-500">Trip Date</p>
+                      <p className="font-bold text-xs text-[#0b1f3a]">
+                        {serverTime.colomboDate}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <Clock className="h-4 w-4 text-[#1565d8]" />
+                    <div>
+                      <p className="text-[11px] text-slate-500">In-Time</p>
+                      <p className="font-bold text-xs text-[#0b1f3a]">
+                        {serverTime.colomboTime}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Fuel Arc Gauge + Photo Card */}
+            <div className="rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-5">
+              <FuelGaugeInput
+                title="Starting Fuel Level"
+                level={startFuelLevel}
+                percentage={startFuelPct}
+                onLevelChange={setStartFuelLevel}
+                onPercentageChange={setStartFuelPct}
+              />
+
+              <ImageCaptureInput
+                label="Upload Fuel Meter Photo"
+                required
+                file={startFuelImage}
+                onChange={setStartFuelImage}
+                maxSizeMb={settings.maxImageSizeMb}
+              />
+
+              <div className="space-y-1.5">
+                <Label htmlFor="startOdo">
+                  Starting Odometer (km) <span className="text-red-500">*</span>
+                </Label>
+                <Input
+                  id="startOdo"
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  placeholder="e.g. 125000"
+                  value={startOdometer}
+                  onChange={(e) => setStartOdometer(e.target.value)}
+                />
+              </div>
+
+              {settings.requireOdometerPhoto && (
+                <ImageCaptureInput
+                  compact
+                  label="Starting Odometer Photo"
+                  required
+                  file={startOdometerImage}
+                  onChange={setStartOdometerImage}
+                  maxSizeMb={settings.maxImageSizeMb}
+                />
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="startNotes">Notes (Optional)</Label>
+                <Textarea
+                  id="startNotes"
+                  placeholder="Any remarks before starting..."
+                  value={startFuelNotes}
+                  onChange={(e) => setStartFuelNotes(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base"
+              disabled={submitting || vehicle.status === "MAINTENANCE"}
+              onClick={handleStartTrip}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Starting Trip...
+                </>
+              ) : (
+                "Start Trip"
+              )}
+            </Button>
+          </div>
+        )}
+
+        {/* STEP 3B: TRIP IN PROGRESS (SAME DRIVER) */}
+        {stage === "ACTIVE_TRIP_SAME_DRIVER" && activeTrip && (
+          <div className="space-y-4">
+            <div className="overflow-hidden rounded-3xl bg-white shadow-sm border border-slate-200/80">
+              <div className="relative">
+                <img
+                  src="/images/truck-hero.jpg"
+                  alt={vehicle.vehicleNumber}
+                  className="h-44 w-full object-cover"
+                />
+                <div className="absolute top-3 inset-x-0 flex justify-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/95 px-4 py-1 text-xs font-bold text-emerald-700 shadow-sm">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Trip Active
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="text-center">
+                  <h2 className="text-2xl font-extrabold text-[#0b1f3a]">
+                    {vehicle.vehicleNumber}
+                  </h2>
+                  <p className="text-sm font-semibold text-slate-600">
+                    {activeTrip.driver?.fullName}
+                  </p>
+                </div>
+
+                <div className="divide-y divide-slate-100 text-sm">
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="flex items-center gap-2 text-slate-600">
+                      <Clock className="h-4 w-4 text-[#1565d8]" />
+                      Start Time
+                    </span>
+                    <span className="font-bold text-[#0b1f3a]">
+                      {activeTrip.tripStartColomboTime}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="flex items-center gap-2 text-slate-600">
+                      <Fuel className="h-4 w-4 text-[#1565d8]" />
+                      Start Fuel
+                    </span>
+                    <span className="font-bold text-[#0b1f3a]">
+                      {activeTrip.startFuelPercentage}%
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-2.5">
+                    <span className="flex items-center gap-2 text-slate-600">
+                      <Gauge className="h-4 w-4 text-[#1565d8]" />
+                      Odometer
+                    </span>
+                    <span className="font-bold text-[#0b1f3a]">
+                      {activeTrip.startOdometer.toLocaleString()} km
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base"
+              onClick={() => setStage("COMPLETE_MY_TRIP")}
+            >
+              Complete Trip
+            </Button>
+
+            <Link href="/history" className="block">
+              <Button variant="outline" size="lg" className="w-full h-12 text-sm">
+                View Trip History
+              </Button>
+            </Link>
+          </div>
+        )}
+
+        {/* STEP 4: COMPLETE TRIP (SAME DRIVER OR CROSS-DRIVER PREVIOUS TRIP CLOSURE) */}
+        {(stage === "COMPLETE_MY_TRIP" || stage === "PREVIOUS_TRIP_UNFINISHED") &&
+          activeTrip && (
+            <div className="space-y-4">
+              {stage === "PREVIOUS_TRIP_UNFINISHED" && (
+                <div className="rounded-3xl border border-amber-300 bg-amber-50 p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-amber-900">
+                    <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0" />
+                    Previous Trip Not Completed
+                  </div>
+                  <p className="text-xs font-medium text-amber-900">
+                    This vehicle has an unfinished trip. Please complete the previous trip
+                    before starting a new one.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white/80 p-3 text-xs">
+                    <div>
+                      <span className="text-slate-500">Previous Driver</span>
+                      <p className="font-bold text-[#0b1f3a]">
+                        {activeTrip.driver?.fullName}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Trip ID</span>
+                      <p className="font-mono font-bold text-[#0b1f3a]">
+                        {activeTrip.tripId}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Start Time</span>
+                      <p className="font-bold text-[#0b1f3a]">
+                        {activeTrip.tripStartColomboDate} {activeTrip.tripStartColomboTime}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Start Fuel / Odo</span>
+                      <p className="font-bold text-[#0b1f3a]">
+                        {activeTrip.startFuelPercentage}% • {activeTrip.startOdometer} km
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-5">
+                <FuelGaugeInput
+                  title="Ending Fuel Level"
+                  level={endFuelLevel}
+                  percentage={endFuelPct}
+                  onLevelChange={setEndFuelLevel}
+                  onPercentageChange={setEndFuelPct}
+                />
+
+                <ImageCaptureInput
+                  compact
+                  label="Upload End Fuel Photo"
+                  required
+                  file={endFuelImage}
+                  onChange={setEndFuelImage}
+                  maxSizeMb={settings.maxImageSizeMb}
+                />
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="endOdo">
+                    Ending Odometer (km) <span className="text-red-500">*</span>
+                  </Label>
+                  <Input
+                    id="endOdo"
+                    type="number"
+                    min={activeTrip.startOdometer}
+                    inputMode="numeric"
+                    placeholder={`>= ${activeTrip.startOdometer}`}
+                    value={endOdometer}
+                    onChange={(e) => setEndOdometer(e.target.value)}
+                  />
+                  {endOdometer && Number(endOdometer) >= activeTrip.startOdometer && (
+                    <p className="text-xs font-bold text-emerald-700">
+                      Distance: {Number(endOdometer) - activeTrip.startOdometer} km
+                    </p>
+                  )}
+                </div>
+
+                {/* Fuel Added Radio Row matching mockup */}
+                <div className="space-y-2.5 pt-1">
+                  <span className="block text-sm font-bold text-[#0b1f3a]">
+                    Fuel Added?
+                  </span>
+                  <div className="flex items-center gap-6">
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="fuelAdded"
+                        checked={fuelAdded}
+                        onChange={() => setFuelAdded(true)}
+                        className="h-4 w-4 accent-[#1565d8]"
+                      />
+                      Yes
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="fuelAdded"
+                        checked={!fuelAdded}
+                        onChange={() => setFuelAdded(false)}
+                        className="h-4 w-4 accent-[#1565d8]"
+                      />
+                      No
+                    </label>
+                  </div>
+
+                  {fuelAdded && (
+                    <div className="space-y-3 rounded-2xl bg-blue-50/60 p-3.5 border border-blue-100">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <Label>Litres</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.1"
+                            placeholder="e.g. 25"
+                            value={fuelQuantity}
+                            onChange={(e) => setFuelQuantity(e.target.value)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Fuel Type</Label>
+                          <Input
+                            value={fuelType}
+                            onChange={(e) => setFuelType(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <ImageCaptureInput
+                        compact
+                        label="Fuel Receipt (Optional)"
+                        file={fuelReceiptImage}
+                        onChange={setFuelReceiptImage}
+                        maxSizeMb={settings.maxImageSizeMb}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* 4-Tile Cleaning Status matching mockup */}
+                <div className="space-y-2">
+                  <span className="block text-sm font-bold text-[#0b1f3a]">
+                    Cleaning Status
+                  </span>
+                  <div className="grid grid-cols-4 gap-2">
+                    {CLEANING_OPTIONS.map((opt) => {
+                      const Icon = opt.icon;
+                      const active = cleaningStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setCleaningStatus(opt.value)}
+                          className={cn(
+                            "flex flex-col items-center justify-center gap-1.5 rounded-2xl border py-2.5 px-1 text-[10px] font-bold transition-all cursor-pointer",
+                            active
+                              ? opt.activeBg
+                              : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "flex h-7 w-7 items-center justify-center rounded-full text-white",
+                              opt.dot
+                            )}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Vehicle Condition */}
+                <div className="space-y-2">
+                  <span className="flex items-center gap-1.5 text-sm font-bold text-[#0b1f3a]">
+                    <Wrench className="h-4 w-4 text-[#1565d8]" />
+                    Vehicle Condition
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      ["Good", "Minor Issue", "Damaged", "Requires Maintenance"] as const
+                    ).map((cond) => (
+                      <button
+                        key={cond}
+                        type="button"
+                        onClick={() => setVehicleCondition(cond)}
+                        className={cn(
+                          "rounded-xl border py-2 text-xs font-bold transition-colors cursor-pointer",
+                          vehicleCondition === cond
+                            ? cond === "Good"
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-red-600 text-white border-red-600"
+                            : "bg-white border-slate-200 text-slate-600"
+                        )}
+                      >
+                        {cond}
+                      </button>
+                    ))}
+                  </div>
+                  {vehicleCondition !== "Good" && (
+                    <div className="space-y-2.5 pt-1">
+                      <Textarea
+                        placeholder="Describe issue or damage..."
+                        value={problemDescription}
+                        onChange={(e) => setProblemDescription(e.target.value)}
+                      />
+                      <ImageCaptureInput
+                        compact
+                        label="Damage / Condition Photo"
+                        file={conditionImage}
+                        onChange={setConditionImage}
+                        maxSizeMb={settings.maxImageSizeMb}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Notes (Optional)</Label>
+                  <Textarea
+                    placeholder="Additional remarks..."
+                    value={specialNotes}
+                    onChange={(e) => setSpecialNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <Button
+                size="lg"
+                className="w-full h-13 text-base"
+                disabled={submitting}
+                onClick={() =>
+                  handleCompleteTrip(stage === "PREVIOUS_TRIP_UNFINISHED")
+                }
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    Submitting...
+                  </>
+                ) : stage === "PREVIOUS_TRIP_UNFINISHED" ? (
+                  "Complete Previous Trip"
+                ) : (
+                  "Submit Trip"
+                )}
+              </Button>
+            </div>
+          )}
+
+        {/* STEP 5: SUCCESS SCREEN */}
+        {(stage === "TRIP_COMPLETED_SUCCESS" ||
+          stage === "PREVIOUS_TRIP_COMPLETED_PROMPT") && (
+          <div className="flex flex-col items-center pt-6 space-y-6 text-center">
+            <div className="flex h-24 w-24 items-center justify-center rounded-full bg-emerald-100 ring-8 ring-emerald-50">
+              <CheckCircle2 className="h-14 w-14 text-emerald-600" />
+            </div>
+
+            <div className="space-y-1">
+              <h2 className="text-2xl font-extrabold text-[#0b1f3a]">
+                Trip Completed!
+              </h2>
+              <p className="text-sm text-slate-600 max-w-xs">
+                {stage === "PREVIOUS_TRIP_COMPLETED_PROMPT"
+                  ? "Previous trip completed successfully. You can now start a new vehicle trip."
+                  : lastCompletedMessage || "Vehicle log has been saved successfully."}
+              </p>
+            </div>
+
+            <div className="w-full rounded-3xl bg-[#edf4ff] border border-blue-100 p-5 space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Vehicle</span>
+                <span className="font-bold text-[#0b1f3a]">{vehicle.vehicleNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Driver</span>
+                <span className="font-bold text-[#0b1f3a]">
+                  {selectedDriver?.fullName || "—"}
+                </span>
+              </div>
+              {lastCompletedDistance !== null && (
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Distance</span>
+                  <span className="font-bold text-[#0b1f3a]">
+                    {lastCompletedDistance} km
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {stage === "PREVIOUS_TRIP_COMPLETED_PROMPT" ? (
+              <Button
+                size="lg"
+                className="w-full h-13 text-base"
+                onClick={async () => {
+                  await loadVehicle(true);
+                }}
+              >
+                START MY NEW TRIP
+              </Button>
+            ) : (
+              <Link href="/" className="w-full block">
+                <Button size="lg" className="w-full h-13 text-base">
+                  Done
+                </Button>
+              </Link>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
