@@ -53,9 +53,13 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
             setValidating(true);
 
             try {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 12000);
               const res = await fetch(
-                `/api/vehicles/lookup?token=${encodeURIComponent(decodedText)}`
+                `/api/vehicles/lookup?token=${encodeURIComponent(decodedText)}`,
+                { signal: controller.signal, cache: "no-store" }
               );
+              clearTimeout(timeoutId);
               const data = await res.json();
               if (!res.ok) {
                 toast.error(data.error || "Invalid vehicle QR code.");
@@ -68,15 +72,22 @@ export function QrScannerModal({ open, onClose }: QrScannerModalProps) {
 
               let token = decodedText.trim();
               if (token.includes("/vehicle/")) {
-                token = token.split("/vehicle/")[1].split(/[?#]/)[0];
+                token = token.split("/vehicle/")[1].split(/[?#]/)[0].replace(/\/+$/, "");
               }
               await scanner.stop().catch(() => {});
               onClose();
               router.push(`/vehicle/${encodeURIComponent(token)}`);
-            } catch {
-              toast.error("Network error validating QR code.");
-              scanLockedRef.current = false;
-              setValidating(false);
+            } catch (err) {
+              const isTimeout = err instanceof Error && err.name === "AbortError";
+              toast.error(
+                isTimeout
+                  ? "Server took too long to respond. Please check internet connection."
+                  : "Network error validating QR code."
+              );
+              setTimeout(() => {
+                scanLockedRef.current = false;
+                setValidating(false);
+              }, 1500);
             }
           },
           () => {}

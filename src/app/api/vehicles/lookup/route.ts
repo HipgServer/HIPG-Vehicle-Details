@@ -3,10 +3,13 @@ import { connectDB } from "@/lib/db";
 import { Vehicle } from "@/models/Vehicle";
 import { Trip } from "@/models/Trip";
 import { Setting } from "@/models/Setting";
-import "@/models/Driver";
+import { Driver } from "@/models/Driver";
 import { extractQrToken, hashQrToken } from "@/lib/qr";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { formatColomboDate, formatColomboTime } from "@/lib/time";
+
+// Ensure Driver schema is always registered for Mongoose populate in serverless cold starts
+void Driver;
 
 export async function GET(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") || "local";
@@ -62,7 +65,7 @@ export async function GET(req: NextRequest) {
       vehicleId: vehicle._id,
       tripStatus: "ACTIVE",
     })
-      .populate("driverId", "fullName employeeId")
+      .populate({ path: "driverId", model: Driver, select: "fullName employeeId" })
       .lean();
 
     const setting = await Setting.findOne({ key: "GLOBAL" }).lean();
@@ -104,7 +107,17 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error("GET /api/vehicles/lookup error:", err);
-    return NextResponse.json({ error: "Failed to identify vehicle" }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "Failed to identify vehicle";
+    return NextResponse.json(
+      {
+        error: msg.includes("MONGODB_URI")
+          ? "Database connection is not configured on the server."
+          : msg.includes("ENOTFOUND") || msg.includes("timed out") || msg.includes("buffering")
+          ? "Database connection timed out. Check MongoDB Atlas Network Access (0.0.0.0/0)."
+          : `Failed to identify vehicle: ${msg}`,
+      },
+      { status: 500 }
+    );
   }
 }
 
