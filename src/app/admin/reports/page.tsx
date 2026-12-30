@@ -77,6 +77,20 @@ const REPORT_TYPES = [
   "Cross-Driver Trip Completion Report",
 ] as const;
 
+function formatDuration(startIso?: string, endIso?: string): string {
+  if (!startIso) return "—";
+  if (!endIso) return "Active";
+  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+}
+
 export default function AdminReportsPage() {
   const [reportType, setReportType] = useState<string>(REPORT_TYPES[0]);
   const [from, setFrom] = useState("");
@@ -122,28 +136,103 @@ export default function AdminReportsPage() {
   });
 
   const exportPDF = () => {
-    const doc = new jsPDF({ orientation: "landscape" });
-    doc.setFontSize(14);
-    doc.text(`FleetLog QR - ${reportType}`, 14, 15);
-    doc.setFontSize(9);
-    doc.text(`Generated: ${new Date().toLocaleString()} (Asia/Colombo)`, 14, 21);
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+
+    // Deep Navy Header Banner
+    doc.setFillColor(11, 31, 58);
+    doc.rect(0, 0, pageWidth, 26, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(15);
+    doc.setFont("helvetica", "bold");
+    doc.text(`FleetLog QR — ${reportType}`, 14, 11);
+    doc.setFontSize(8.5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(191, 219, 254);
+    const dateRangeLabel =
+      from || to ? `Period: ${from || "Start"} to ${to || "Today"}` : "Period: All Records";
+    doc.text(
+      `${dateRangeLabel}   |   Generated: ${new Date().toLocaleString()} (Asia/Colombo)`,
+      14,
+      19
+    );
+
+    // Compact KPI Summary Bar
+    const completedCnt = filteredTrips.filter((t) => t.tripStatus === "COMPLETED").length;
+    const totalDist = filteredTrips.reduce((s, t) => s + (t.distanceTravelled || 0), 0);
+    const totalFuel = filteredTrips.reduce((s, t) => s + (t.fuelQuantity || 0), 0);
+
+    const kpis = [
+      { label: "TOTAL TRIPS", value: String(filteredTrips.length) },
+      { label: "COMPLETED", value: String(completedCnt) },
+      { label: "TOTAL DISTANCE", value: `${totalDist.toLocaleString()} km` },
+      { label: "TOTAL FUEL ADDED", value: `${totalFuel.toLocaleString()} L` },
+    ];
+    const boxW = (pageWidth - 28 - 9) / 4;
+    kpis.forEach((k, i) => {
+      const x = 14 + i * (boxW + 3);
+      doc.setFillColor(244, 247, 252);
+      doc.setDrawColor(219, 234, 254);
+      doc.roundedRect(x, 31, boxW, 14, 2, 2, "FD");
+      doc.setTextColor(100, 116, 139);
+      doc.setFontSize(7);
+      doc.setFont("helvetica", "bold");
+      doc.text(k.label, x + 4, 36);
+      doc.setTextColor(11, 31, 58);
+      doc.setFontSize(11);
+      doc.text(k.value, x + 4, 42);
+    });
 
     autoTable(doc, {
-      startY: 26,
+      startY: 50,
+      margin: { left: 14, right: 14, bottom: 16 },
+      theme: "grid",
+      styles: {
+        fontSize: 8,
+        cellPadding: { top: 3.2, right: 2.5, bottom: 3.2, left: 2.5 },
+        textColor: [15, 23, 42],
+        lineColor: [226, 232, 240],
+        lineWidth: 0.2,
+        valign: "middle",
+        overflow: "linebreak",
+      },
+      headStyles: {
+        fillColor: [21, 101, 216],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+        fontSize: 8,
+        halign: "left",
+      },
+      alternateRowStyles: {
+        fillColor: [248, 250, 252],
+      },
+      columnStyles: {
+        0: { cellWidth: 33, fontStyle: "bold" }, // Trip ID
+        1: { cellWidth: 21 }, // Date
+        2: { cellWidth: 22 }, // Taken Time
+        3: { cellWidth: 22 }, // End Time
+        4: { cellWidth: 19, halign: "center", fontStyle: "bold" }, // Duration
+        5: { cellWidth: 22, fontStyle: "bold" }, // Vehicle
+        6: { cellWidth: 24 }, // Vendor
+        7: { cellWidth: 33 }, // Driver
+        8: { cellWidth: 27, halign: "center" }, // Fuel (S -> E)
+        9: { cellWidth: 26, halign: "center" }, // Fuel Added
+        10: { cellWidth: 20, halign: "right", fontStyle: "bold" }, // Dist (km)
+      },
       head: [
         [
           "Trip ID",
           "Date",
           "Taken Time",
           "End Time",
+          "Duration",
           "Vehicle",
           "Vendor",
           "Driver",
-          "Fuel (S->E)",
+          "Fuel (S -> E)",
           "Fuel Added",
           "Dist (km)",
-          "Cleaning",
-          "Condition",
         ],
       ],
       body: filteredTrips.map((t) => {
@@ -157,16 +246,30 @@ export default function AdminReportsPage() {
           t.tripDate,
           t.tripStartTimestamp ? formatColomboTime(t.tripStartTimestamp) : "-",
           t.closureTimestamp ? formatColomboTime(t.closureTimestamp) : "-",
+          formatDuration(t.tripStartTimestamp, t.closureTimestamp),
           t.vehicleId?.vehicleNumber || "-",
           t.vehicleId?.vendor || "-",
           t.driverId?.fullName || "-",
-          `${t.startFuelPercentage}% -> ${t.endFuelPercentage ?? "-"}%`,
+          `${t.startFuelPercentage}% -> ${t.endFuelPercentage !== undefined ? `${t.endFuelPercentage}%` : "-"}`,
           t.fuelQuantity ? `${t.fuelQuantity} L${addedPct}` : "0 L",
-          String(t.distanceTravelled ?? "-"),
-          t.cleaningStatus || "-",
-          t.vehicleCondition || "-",
+          t.distanceTravelled !== undefined ? String(t.distanceTravelled) : "-",
         ];
       }),
+      didDrawPage: () => {
+        const pageNum = doc.getNumberOfPages();
+        doc.setFontSize(7.5);
+        doc.setTextColor(148, 163, 184);
+        doc.text(
+          `FleetLog QR — Vehicle Daily Log Report`,
+          14,
+          pageHeight - 7
+        );
+        doc.text(
+          `Page ${pageNum}`,
+          pageWidth - 26,
+          pageHeight - 7
+        );
+      },
     });
 
     doc.save(`${reportType.toLowerCase().replace(/\s+/g, "-")}.pdf`);
@@ -185,9 +288,10 @@ export default function AdminReportsPage() {
         "Taken Time (SL)": t.tripStartTimestamp
           ? formatColomboTime(t.tripStartTimestamp)
           : "-",
-        "End / Closed Time (SL)": t.closureTimestamp
+        "End Time (SL)": t.closureTimestamp
           ? formatColomboTime(t.closureTimestamp)
           : "-",
+        Duration: formatDuration(t.tripStartTimestamp, t.closureTimestamp),
         Vehicle: t.vehicleId?.vehicleNumber || "-",
         Type: t.vehicleId?.vehicleType || "-",
         Vendor: t.vehicleId?.vendor || "-",
@@ -202,9 +306,6 @@ export default function AdminReportsPage() {
         "Start Odometer": t.startOdometer,
         "End Odometer": t.endOdometer ?? "",
         "Distance (km)": t.distanceTravelled ?? "",
-        Cleaning: t.cleaningStatus || "-",
-        "Pre-Trip Condition": t.startVehicleCondition || "-",
-        "End Condition": t.vehicleCondition || "-",
       };
     });
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -328,15 +429,15 @@ export default function AdminReportsPage() {
                 <thead className="bg-slate-100 uppercase text-slate-600">
                   <tr>
                     <th className="px-4 py-3">Trip ID</th>
-                    <th className="px-4 py-3">Date & Taken Time</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Taken Time</th>
+                    <th className="px-4 py-3">End Time</th>
+                    <th className="px-4 py-3">Duration</th>
                     <th className="px-4 py-3">Vehicle / Vendor</th>
                     <th className="px-4 py-3">Driver</th>
-                    <th className="px-4 py-3">Fuel (Start → End)</th>
+                    <th className="px-4 py-3">Fuel (S → E)</th>
                     <th className="px-4 py-3">Fuel Added</th>
-                    <th className="px-4 py-3">Distance</th>
-                    <th className="px-4 py-3">Cleaning</th>
-                    <th className="px-4 py-3">Condition</th>
-                    <th className="px-4 py-3">Closure</th>
+                    <th className="px-4 py-3 text-right">Distance</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -346,31 +447,54 @@ export default function AdminReportsPage() {
                       t.fuelQuantity && tankCap > 0
                         ? Math.round((t.fuelQuantity / tankCap) * 100)
                         : 0;
+                    const duration = formatDuration(
+                      t.tripStartTimestamp,
+                      t.closureTimestamp
+                    );
                     return (
-                      <tr key={t._id}>
-                        <td className="px-4 py-2.5 font-mono font-bold">{t.tripId}</td>
-                        <td className="px-4 py-2.5 whitespace-nowrap">
-                          <div className="font-semibold">{t.tripDate}</div>
-                          <div className="text-[11px] text-slate-500">
-                            In: {t.tripStartTimestamp ? formatColomboTime(t.tripStartTimestamp) : "—"}
-                            {t.closureTimestamp && (
-                              <> • Out: {formatColomboTime(t.closureTimestamp)}</>
-                            )}
-                          </div>
+                      <tr key={t._id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-mono font-bold text-[#0b1f3a] whitespace-nowrap">
+                          {t.tripId}
                         </td>
-                        <td className="px-4 py-2.5">
-                          <div className="font-bold">{t.vehicleId?.vehicleNumber}</div>
+                        <td className="px-4 py-3 whitespace-nowrap">{t.tripDate}</td>
+                        <td className="px-4 py-3 whitespace-nowrap font-mono">
+                          {t.tripStartTimestamp
+                            ? formatColomboTime(t.tripStartTimestamp)
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap font-mono text-slate-600">
+                          {t.closureTimestamp
+                            ? formatColomboTime(t.closureTimestamp)
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <Badge
+                            variant={duration === "Active" ? "warning" : "info"}
+                            className="font-mono"
+                          >
+                            {duration}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-bold text-[#0b1f3a]">
+                            {t.vehicleId?.vehicleNumber}
+                          </div>
                           {t.vehicleId?.vendor && (
                             <div className="text-[11px] text-slate-500">
                               {t.vehicleId.vendor}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-2.5">{t.driverId?.fullName}</td>
-                        <td className="px-4 py-2.5 font-mono">
-                          {t.startFuelPercentage}% → {t.endFuelPercentage ?? "—"}%
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {t.driverId?.fullName}
                         </td>
-                        <td className="px-4 py-2.5 font-mono whitespace-nowrap">
+                        <td className="px-4 py-3 font-mono whitespace-nowrap">
+                          {t.startFuelPercentage}% →{" "}
+                          {t.endFuelPercentage !== undefined
+                            ? `${t.endFuelPercentage}%`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 font-mono whitespace-nowrap">
                           {t.fuelQuantity ? (
                             <span>
                               {t.fuelQuantity} L{" "}
@@ -384,21 +508,10 @@ export default function AdminReportsPage() {
                             "—"
                           )}
                         </td>
-                        <td className="px-4 py-2.5 font-mono">
-                          {t.distanceTravelled ?? "—"} km
-                        </td>
-                        <td className="px-4 py-2.5">{t.cleaningStatus || "—"}</td>
-                        <td className="px-4 py-2.5">{t.vehicleCondition || "—"}</td>
-                        <td className="px-4 py-2.5">
-                          <Badge
-                            variant={
-                              t.closureMethod === "COMPLETED_BY_NEXT_DRIVER"
-                                ? "warning"
-                                : "outline"
-                            }
-                          >
-                            {t.closureMethod || t.tripStatus}
-                          </Badge>
+                        <td className="px-4 py-3 font-mono font-bold text-right whitespace-nowrap">
+                          {t.distanceTravelled !== undefined
+                            ? `${t.distanceTravelled} km`
+                            : "—"}
                         </td>
                       </tr>
                     );
