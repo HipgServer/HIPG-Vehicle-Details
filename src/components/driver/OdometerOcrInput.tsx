@@ -106,13 +106,13 @@ export function OdometerOcrInput({
 
   return (
     <div className="space-y-2.5 rounded-2xl border border-blue-100 bg-[#f6f9ff] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id} className="flex items-center gap-1.5 text-[#0b1f3a]">
-          <Gauge className="h-4 w-4 text-[#1565d8]" />
-          {label} <span className="text-red-500">*</span>
-          {requiredPhoto && <span className="text-[10px] text-slate-500">(Photo req.)</span>}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <Label htmlFor={id} className="flex items-center gap-1.5 text-[#0b1f3a] min-w-0">
+          <Gauge className="h-4 w-4 shrink-0 text-[#1565d8]" />
+          <span className="truncate">{label}</span>
+          <span className="text-red-500 shrink-0">*</span>
         </Label>
-        <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1565d8]">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1565d8]">
           <ScanText className="h-3 w-3" />
           Auto OCR
         </span>
@@ -136,24 +136,24 @@ export function OdometerOcrInput({
       />
 
       {/* Capture Meter Photo Buttons */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2">
         <button
           type="button"
           disabled={scanning}
           onClick={() => cameraRef.current?.click()}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#1565d8] text-xs font-bold text-white shadow-xs hover:bg-[#1052b3] disabled:opacity-60 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#1565d8] px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1052b3] disabled:opacity-60 cursor-pointer"
         >
-          <Camera className="h-3.5 w-3.5" />
-          Scan Meter Photo
+          <Camera className="h-4 w-4 shrink-0" />
+          <span>Scan Meter</span>
         </button>
         <button
           type="button"
           disabled={scanning}
           onClick={() => galleryRef.current?.click()}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-white text-xs font-bold text-[#1565d8] border border-blue-200 hover:bg-blue-50 disabled:opacity-60 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#1565d8] border border-blue-200 hover:bg-blue-50 disabled:opacity-60 cursor-pointer"
         >
-          <ImagePlus className="h-3.5 w-3.5" />
-          Upload Photo
+          <ImagePlus className="h-4 w-4 shrink-0" />
+          <span>Upload Photo</span>
         </button>
       </div>
 

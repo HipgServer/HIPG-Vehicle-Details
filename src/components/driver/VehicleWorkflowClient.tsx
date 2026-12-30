@@ -606,19 +606,19 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f7fc] pb-10">
+    <div className="min-h-screen bg-[#f4f7fc] pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
       {/* Clean White Mobile Top Bar matching reference mockup */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100">
-        <div className="mx-auto flex max-w-md items-center gap-2 px-4 py-3.5">
+        <div className="mx-auto flex max-w-md items-center gap-2 px-3 sm:px-4 py-3">
           <button
             type="button"
             onClick={handleBack}
-            className="rounded-full p-1.5 text-[#0b1f3a] hover:bg-slate-100 cursor-pointer"
+            className="rounded-full p-2 text-[#0b1f3a] hover:bg-slate-100 cursor-pointer shrink-0"
             aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <h1 className="flex-1 text-center text-base font-extrabold text-[#0b1f3a]">
+          <h1 className="flex-1 truncate text-center text-sm sm:text-base font-extrabold text-[#0b1f3a]">
             {headerTitle[stage]}
           </h1>
           {selectedDriver && stage !== "SELECT_DRIVER" ? (
@@ -626,18 +626,18 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
               type="button"
               onClick={handleDriverLogout}
               title="Logout / Switch Driver"
-              className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100 cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-2.5 py-1.5 text-[11px] font-bold text-red-600 hover:bg-red-100 cursor-pointer"
             >
               <LogOut className="h-3 w-3" />
               Logout
             </button>
           ) : (
-            <div className="w-8" />
+            <div className="w-8 shrink-0" />
           )}
         </div>
       </header>
 
-      <main className="mx-auto max-w-md p-4 space-y-4">
+      <main className="mx-auto max-w-md p-3.5 sm:p-4 space-y-4">
         {/* STEP 1: VEHICLE DETAILS */}
         {stage === "VEHICLE_DETAILS" && (
           <div className="space-y-4">
@@ -1381,7 +1381,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                   <span className="block text-sm font-bold text-[#0b1f3a]">
                     Cleaning Status
                   </span>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 min-[390px]:grid-cols-4 gap-2">
                     {CLEANING_OPTIONS.map((opt) => {
                       const Icon = opt.icon;
                       const active = cleaningStatus === opt.value;
@@ -1391,7 +1391,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                           type="button"
                           onClick={() => setCleaningStatus(opt.value)}
                           className={cn(
-                            "flex flex-col items-center justify-center gap-1.5 rounded-2xl border py-2.5 px-1 text-[10px] font-bold transition-all cursor-pointer",
+                            "flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-2xl border py-2.5 px-1.5 text-[11px] font-bold transition-all cursor-pointer leading-tight text-center",
                             active
                               ? opt.activeBg
                               : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50"
@@ -1427,7 +1427,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                         type="button"
                         onClick={() => setVehicleCondition(cond)}
                         className={cn(
-                          "rounded-xl border py-2 text-xs font-bold transition-colors cursor-pointer",
+                          "min-h-[42px] rounded-xl border px-2 py-2 text-[11px] sm:text-xs font-bold leading-tight text-center transition-colors cursor-pointer",
                           vehicleCondition === cond
                             ? cond === "Good"
                               ? "bg-emerald-600 text-white border-emerald-600"

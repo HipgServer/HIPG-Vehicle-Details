@@ -58,7 +58,7 @@ export function FuelGaugeInput({
               onPercentageChange(item.pct);
             }}
             className={cn(
-              "rounded-lg py-2 text-xs font-bold transition-all border cursor-pointer",
+              "min-h-[38px] rounded-lg px-1 py-2 text-[11px] sm:text-xs font-bold transition-all border cursor-pointer",
               level === item.label
                 ? "bg-[#1565d8] text-white border-[#1565d8] shadow-sm shadow-blue-600/20"
                 : "bg-white text-slate-700 border-slate-200 hover:bg-blue-50"
@@ -71,7 +71,7 @@ export function FuelGaugeInput({
 
       {/* Semi-Circular SVG Fuel Gauge */}
       <div className="flex flex-col items-center pt-1">
-        <div className="relative w-56 h-28 flex items-end justify-center">
+        <div className="relative w-full max-w-[224px] h-28 flex items-end justify-center">
           <svg viewBox="0 0 200 110" className="w-full h-full overflow-visible">
             {/* Background track arc */}
             <path

@@ -13,7 +13,7 @@ export function MobileBottomNav({ onScanClick }: { onScanClick?: () => void }) {
   const isTrip = pathname.startsWith("/vehicle/");
 
   return (
-    <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[430px] bg-white/95 backdrop-blur border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(11,31,58,0.06)]">
+    <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 z-40 w-full max-w-[430px] bg-white/95 backdrop-blur border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(11,31,58,0.06)] pb-[env(safe-area-inset-bottom)]">
       <div className="grid grid-cols-5 items-center h-16 px-1 relative">
         <Link
           href="/"

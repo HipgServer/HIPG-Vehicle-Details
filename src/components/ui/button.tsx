@@ -18,9 +18,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     };
 
     const sizes: Record<string, string> = {
-      default: "h-10 px-4 py-2 text-sm",
-      sm: "h-8 px-3 text-xs",
-      lg: "h-13 px-6 text-base",
+      default: "min-h-[40px] h-auto px-4 py-2 text-sm",
+      sm: "min-h-[34px] h-auto px-3 py-1.5 text-xs",
+      lg: "min-h-[50px] h-auto px-5 py-3 text-sm sm:text-base",
       icon: "h-10 w-10",
     };
 
@@ -28,7 +28,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       <button
         ref={ref}
         className={cn(
-          "inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+          "inline-flex items-center justify-center gap-2 rounded-full font-semibold leading-tight text-center transition-all active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
           variants[variant],
           sizes[size],
           className

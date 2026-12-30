@@ -296,7 +296,7 @@ export function DriverAuthPanel({ onAuthenticated }: DriverAuthPanelProps) {
                   placeholder="••••"
                   value={regPin}
                   onChange={(e) => setRegPin(digitsOnly(e.target.value))}
-                  className="font-mono text-center text-lg tracking-[0.35em]"
+                  className="font-mono text-center text-lg tracking-[0.2em] sm:tracking-[0.35em]"
                 />
               </div>
               <div className="space-y-1">
@@ -312,7 +312,7 @@ export function DriverAuthPanel({ onAuthenticated }: DriverAuthPanelProps) {
                   value={confirmPin}
                   onChange={(e) => setConfirmPin(digitsOnly(e.target.value))}
                   className={cn(
-                    "font-mono text-center text-lg tracking-[0.35em]",
+                    "font-mono text-center text-lg tracking-[0.2em] sm:tracking-[0.35em]",
                     pinsMatch && "border-emerald-500 focus:border-emerald-500",
                     pinsMismatch && "border-red-500 focus:border-red-500"
                   )}

@@ -66,9 +66,9 @@ export function MultiImageCaptureInput({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-bold text-[#0b1f3a]">{label}</span>
-        <span className="text-[11px] font-semibold text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="text-xs font-bold text-[#0b1f3a] leading-snug">{label}</span>
+        <span className="shrink-0 text-[11px] font-semibold text-slate-400">
           {files.length}/{maxFiles} photos (Optional)
         </span>
       </div>
@@ -117,22 +117,22 @@ export function MultiImageCaptureInput({
       )}
 
       {files.length < maxFiles && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => cameraRef.current?.click()}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-[#f0f6ff] text-xs font-bold text-[#1565d8] hover:bg-blue-100 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-dashed border-blue-300 bg-[#f0f6ff] px-3 py-2 text-xs font-bold text-[#1565d8] hover:bg-blue-100 cursor-pointer"
           >
-            <Camera className="h-3.5 w-3.5" />
-            Add Photo
+            <Camera className="h-4 w-4 shrink-0" />
+            <span>Add Photo</span>
           </button>
           <button
             type="button"
             onClick={() => galleryRef.current?.click()}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            <ImagePlus className="h-3.5 w-3.5" />
-            From Gallery
+            <ImagePlus className="h-4 w-4 shrink-0" />
+            <span>From Gallery</span>
           </button>
         </div>
       )}
