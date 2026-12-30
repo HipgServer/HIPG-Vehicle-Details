@@ -626,22 +626,17 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                 onPercentageChange={setStartFuelPct}
               />
 
-              <ImageCaptureInput
-                label="Upload Fuel Meter Photo"
-                required
-                file={startFuelImage}
-                onChange={setStartFuelImage}
-                maxSizeMb={settings.maxImageSizeMb}
-              />
-
               <OdometerOcrInput
                 id="startOdo"
-                label="Starting Odometer (km)"
+                label="Dashboard Photo & Starting Odometer (km)"
                 value={startOdometer}
                 onChange={setStartOdometer}
-                photoFile={startOdometerImage}
-                onPhotoChange={setStartOdometerImage}
-                requiredPhoto={settings.requireOdometerPhoto}
+                photoFile={startFuelImage}
+                onPhotoChange={(file) => {
+                  setStartFuelImage(file);
+                  setStartOdometerImage(file);
+                }}
+                requiredPhoto
                 placeholder="e.g. 125000"
               />
 
@@ -802,23 +797,18 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                   onPercentageChange={setEndFuelPct}
                 />
 
-                <ImageCaptureInput
-                  compact
-                  label="Upload End Fuel Photo"
-                  required
-                  file={endFuelImage}
-                  onChange={setEndFuelImage}
-                  maxSizeMb={settings.maxImageSizeMb}
-                />
-
                 <OdometerOcrInput
                   id="endOdo"
-                  label="Ending Odometer (km)"
+                  label="Dashboard Photo & Ending Odometer (km)"
                   value={endOdometer}
                   onChange={setEndOdometer}
-                  photoFile={endOdometerImage}
-                  onPhotoChange={setEndOdometerImage}
+                  photoFile={endFuelImage}
+                  onPhotoChange={(file) => {
+                    setEndFuelImage(file);
+                    setEndOdometerImage(file);
+                  }}
                   startOdometer={activeTrip.startOdometer}
+                  requiredPhoto
                   placeholder={`>= ${activeTrip.startOdometer}`}
                 />
 
