@@ -278,7 +278,7 @@ export async function POST(req: NextRequest) {
           fileSize: img.fileSize,
           uploadedAt: now,
         })),
-        opts
+        session ? { session, ordered: true } : undefined
       );
 
       return closed;

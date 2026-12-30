@@ -290,7 +290,10 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      await ImageRecord.create(imageDocs, opts);
+      await ImageRecord.create(
+        imageDocs,
+        session ? { session, ordered: true } : undefined
+      );
       return trip;
     });
 
