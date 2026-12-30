@@ -153,7 +153,7 @@ function getFolderSegments(
   if (imageType === "ODOMETER_START" || imageType === "ODOMETER_END") {
     return [appRoot, "Odometer-Images", year, month, vehicleCode, tripId];
   }
-  if (imageType === "VEHICLE_CONDITION") {
+  if (imageType === "VEHICLE_CONDITION" || imageType === "PRE_TRIP_CONDITION") {
     return [appRoot, "Vehicle-Condition", year, month, vehicleCode, tripId];
   }
   return [appRoot, "Cleaning-Images", year, month, vehicleCode, tripId];

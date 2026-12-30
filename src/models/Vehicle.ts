@@ -11,6 +11,7 @@ export interface IVehicle {
   model: string;
   fuelType: FuelType;
   tankCapacity: number;
+  vendor?: string;
   description?: string;
   notes?: string;
   qrTokenHash: string;
@@ -35,6 +36,7 @@ const VehicleSchema = new Schema<IVehicle>(
       default: "Diesel",
     },
     tankCapacity: { type: Number, required: true, min: 1 },
+    vendor: { type: String, trim: true, default: "" },
     description: { type: String, trim: true, default: "" },
     notes: { type: String, trim: true, default: "" },
     qrTokenHash: { type: String, required: true, unique: true, index: true },

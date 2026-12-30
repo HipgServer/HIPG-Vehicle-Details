@@ -9,7 +9,7 @@ import { ImageRecord, type ImageType } from "@/models/ImageRecord";
 import { Setting } from "@/models/Setting";
 import { generateTripId } from "@/lib/qr";
 import { formatColomboDate } from "@/lib/time";
-import { uploadImageToStorage } from "@/lib/google-drive";
+import { uploadImageToStorage, type UploadImageResult } from "@/lib/google-drive";
 import { recordAudit } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -20,6 +20,11 @@ const startTripSchema = z.object({
   startFuelPercentage: z.coerce.number().min(0).max(100),
   startOdometer: z.coerce.number().min(0),
   startFuelNotes: z.string().max(1000).optional().default(""),
+  startVehicleCondition: z
+    .enum(["Good", "Minor Issue", "Damaged", "Requires Maintenance"])
+    .optional()
+    .default("Good"),
+  startConditionNotes: z.string().max(1000).optional().default(""),
   idempotencyKey: z.string().max(128).optional(),
 });
 
@@ -66,6 +71,8 @@ export async function POST(req: NextRequest) {
       startFuelPercentage: formData.get("startFuelPercentage"),
       startOdometer: formData.get("startOdometer"),
       startFuelNotes: formData.get("startFuelNotes") || "",
+      startVehicleCondition: formData.get("startVehicleCondition") || "Good",
+      startConditionNotes: formData.get("startConditionNotes") || "",
       idempotencyKey: formData.get("idempotencyKey") || undefined,
     });
 
@@ -172,6 +179,27 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Optional pre-trip condition / existing damage photos (max 3)
+    const startConditionFiles = formData
+      .getAll("startConditionImages")
+      .filter((f): f is File => f instanceof File && f.size > 0)
+      .slice(0, 3);
+
+    const uploadedPreTripImages: UploadImageResult[] = [];
+    for (let i = 0; i < startConditionFiles.length; i++) {
+      const file = startConditionFiles[i];
+      const buf = Buffer.from(await file.arrayBuffer());
+      const res = await uploadImageToStorage({
+        buffer: buf,
+        fileName: file.name || `pre-trip-condition-${i + 1}.jpg`,
+        mimeType: file.type || "image/jpeg",
+        imageType: "PRE_TRIP_CONDITION",
+        vehicleCode: vehicle.vehicleNumber,
+        tripId,
+      });
+      uploadedPreTripImages.push(res);
+    }
+
     const createdTrip = await runWithOptionalTransaction(async (session) => {
       const opts = session ? { session } : undefined;
 
@@ -188,6 +216,8 @@ export async function POST(req: NextRequest) {
             startFuelPercentage: data.startFuelPercentage,
             startOdometer: data.startOdometer,
             startFuelNotes: data.startFuelNotes,
+            startVehicleCondition: data.startVehicleCondition,
+            startConditionNotes: data.startConditionNotes,
             idempotencyKey: data.idempotencyKey,
           },
         ],
@@ -241,6 +271,21 @@ export async function POST(req: NextRequest) {
           fileName: uploadedOdo.fileName,
           mimeType: uploadedOdo.mimeType,
           fileSize: uploadedOdo.fileSize,
+          uploadedAt: now,
+        });
+      }
+
+      for (const preImg of uploadedPreTripImages) {
+        imageDocs.push({
+          tripId: trip._id,
+          vehicleId: vehicle._id,
+          driverId: driver._id,
+          imageType: "PRE_TRIP_CONDITION",
+          googleDriveFileId: preImg.fileId,
+          storageProvider: preImg.storageProvider,
+          fileName: preImg.fileName,
+          mimeType: preImg.mimeType,
+          fileSize: preImg.fileSize,
           uploadedAt: now,
         });
       }

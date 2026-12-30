@@ -39,6 +39,8 @@ interface TripDetail {
   fuelType?: string;
   cleaningStatus?: string;
   cleaningNotes?: string;
+  startVehicleCondition?: string;
+  startConditionNotes?: string;
   vehicleCondition?: string;
   problemDescription?: string;
   specialNotes?: string;
@@ -152,8 +154,12 @@ export default function AdminTripDetailPage() {
 
   const startFuelImg = images.find((i) => i.imageType === "START_FUEL");
   const endFuelImg = images.find((i) => i.imageType === "END_FUEL");
+  const preTripImages = images.filter((i) => i.imageType === "PRE_TRIP_CONDITION");
   const otherImages = images.filter(
-    (i) => i.imageType !== "START_FUEL" && i.imageType !== "END_FUEL"
+    (i) =>
+      i.imageType !== "START_FUEL" &&
+      i.imageType !== "END_FUEL" &&
+      i.imageType !== "PRE_TRIP_CONDITION"
   );
 
   return (
@@ -335,6 +341,43 @@ export default function AdminTripDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Pre-Trip Condition & Existing Damage Photos */}
+      {(preTripImages.length > 0 ||
+        (trip.startVehicleCondition && trip.startVehicleCondition !== "Good") ||
+        trip.startConditionNotes) && (
+        <Card className="border-amber-200 bg-amber-50/40">
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between text-base">
+              <span>Pre-Trip Condition / Existing Damage (Before Trip)</span>
+              <Badge variant={trip.startVehicleCondition === "Good" ? "success" : "warning"}>
+                {trip.startVehicleCondition || "Noted"}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {trip.startConditionNotes && (
+              <p className="text-xs text-slate-700 bg-white rounded-xl p-3 border border-amber-200">
+                {trip.startConditionNotes}
+              </p>
+            )}
+            {preTripImages.length > 0 && (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {preTripImages.map((img) => (
+                  <div key={img._id} className="space-y-1.5">
+                    <Badge variant="warning">PRE_TRIP_CONDITION</Badge>
+                    <img
+                      src={`/api/images/${img._id}`}
+                      alt="Pre-trip condition"
+                      className="w-full h-48 object-cover rounded-xl border border-amber-200"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Other Uploaded Images */}
       {otherImages.length > 0 && (

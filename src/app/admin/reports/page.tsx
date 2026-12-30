@@ -19,11 +19,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { formatColomboTime } from "@/lib/time";
 
 interface ReportTrip {
   _id: string;
   tripId: string;
   tripDate: string;
+  tripStartTimestamp: string;
+  closureTimestamp?: string;
   tripStatus: string;
   startFuelPercentage: number;
   endFuelPercentage?: number;
@@ -33,9 +36,15 @@ interface ReportTrip {
   fuelAdded?: boolean;
   fuelQuantity?: number;
   cleaningStatus?: string;
+  startVehicleCondition?: string;
   vehicleCondition?: string;
   closureMethod?: string;
-  vehicleId: { vehicleNumber: string; vehicleType: string } | null;
+  vehicleId: {
+    vehicleNumber: string;
+    vehicleType: string;
+    tankCapacity?: number;
+    vendor?: string;
+  } | null;
   driverId: { fullName: string; employeeId: string } | null;
   completedBy?: { fullName: string } | null;
 }
@@ -125,52 +134,79 @@ export default function AdminReportsPage() {
         [
           "Trip ID",
           "Date",
+          "Taken Time",
+          "End Time",
           "Vehicle",
+          "Vendor",
           "Driver",
-          "Start/End Fuel",
-          "Distance (km)",
-          "Fuel Added (L)",
+          "Fuel (S->E)",
+          "Fuel Added",
+          "Dist (km)",
           "Cleaning",
           "Condition",
-          "Method",
         ],
       ],
-      body: filteredTrips.map((t) => [
-        t.tripId,
-        t.tripDate,
-        t.vehicleId?.vehicleNumber || "-",
-        t.driverId?.fullName || "-",
-        `${t.startFuelPercentage}% -> ${t.endFuelPercentage ?? "-"}%`,
-        String(t.distanceTravelled ?? "-"),
-        String(t.fuelQuantity ?? 0),
-        t.cleaningStatus || "-",
-        t.vehicleCondition || "-",
-        t.closureMethod || t.tripStatus,
-      ]),
+      body: filteredTrips.map((t) => {
+        const tankCap = t.vehicleId?.tankCapacity || 0;
+        const addedPct =
+          t.fuelQuantity && tankCap > 0
+            ? ` (+${Math.round((t.fuelQuantity / tankCap) * 100)}%)`
+            : "";
+        return [
+          t.tripId,
+          t.tripDate,
+          t.tripStartTimestamp ? formatColomboTime(t.tripStartTimestamp) : "-",
+          t.closureTimestamp ? formatColomboTime(t.closureTimestamp) : "-",
+          t.vehicleId?.vehicleNumber || "-",
+          t.vehicleId?.vendor || "-",
+          t.driverId?.fullName || "-",
+          `${t.startFuelPercentage}% -> ${t.endFuelPercentage ?? "-"}%`,
+          t.fuelQuantity ? `${t.fuelQuantity} L${addedPct}` : "0 L",
+          String(t.distanceTravelled ?? "-"),
+          t.cleaningStatus || "-",
+          t.vehicleCondition || "-",
+        ];
+      }),
     });
 
     doc.save(`${reportType.toLowerCase().replace(/\s+/g, "-")}.pdf`);
   };
 
   const exportExcel = () => {
-    const rows = filteredTrips.map((t) => ({
-      "Trip ID": t.tripId,
-      Date: t.tripDate,
-      Vehicle: t.vehicleId?.vehicleNumber || "-",
-      Type: t.vehicleId?.vehicleType || "-",
-      "Original Driver": t.driverId?.fullName || "-",
-      "Completed By": t.completedBy?.fullName || t.driverId?.fullName || "-",
-      Status: t.tripStatus,
-      "Closure Method": t.closureMethod || "-",
-      "Start Fuel %": t.startFuelPercentage,
-      "End Fuel %": t.endFuelPercentage ?? "",
-      "Start Odometer": t.startOdometer,
-      "End Odometer": t.endOdometer ?? "",
-      "Distance (km)": t.distanceTravelled ?? "",
-      "Fuel Added (L)": t.fuelQuantity ?? 0,
-      Cleaning: t.cleaningStatus || "-",
-      Condition: t.vehicleCondition || "-",
-    }));
+    const rows = filteredTrips.map((t) => {
+      const tankCap = t.vehicleId?.tankCapacity || 0;
+      const addedPct =
+        t.fuelQuantity && tankCap > 0
+          ? Math.round((t.fuelQuantity / tankCap) * 100)
+          : 0;
+      return {
+        "Trip ID": t.tripId,
+        Date: t.tripDate,
+        "Taken Time (SL)": t.tripStartTimestamp
+          ? formatColomboTime(t.tripStartTimestamp)
+          : "-",
+        "End / Closed Time (SL)": t.closureTimestamp
+          ? formatColomboTime(t.closureTimestamp)
+          : "-",
+        Vehicle: t.vehicleId?.vehicleNumber || "-",
+        Type: t.vehicleId?.vehicleType || "-",
+        Vendor: t.vehicleId?.vendor || "-",
+        "Original Driver": t.driverId?.fullName || "-",
+        "Completed By": t.completedBy?.fullName || t.driverId?.fullName || "-",
+        Status: t.tripStatus,
+        "Closure Method": t.closureMethod || "-",
+        "Start Fuel %": t.startFuelPercentage,
+        "End Fuel %": t.endFuelPercentage ?? "",
+        "Fuel Added (L)": t.fuelQuantity ?? 0,
+        "Fuel Added (% of Tank)": addedPct,
+        "Start Odometer": t.startOdometer,
+        "End Odometer": t.endOdometer ?? "",
+        "Distance (km)": t.distanceTravelled ?? "",
+        Cleaning: t.cleaningStatus || "-",
+        "Pre-Trip Condition": t.startVehicleCondition || "-",
+        "End Condition": t.vehicleCondition || "-",
+      };
+    });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Report");
@@ -292,10 +328,11 @@ export default function AdminReportsPage() {
                 <thead className="bg-slate-100 uppercase text-slate-600">
                   <tr>
                     <th className="px-4 py-3">Trip ID</th>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Vehicle</th>
+                    <th className="px-4 py-3">Date & Taken Time</th>
+                    <th className="px-4 py-3">Vehicle / Vendor</th>
                     <th className="px-4 py-3">Driver</th>
-                    <th className="px-4 py-3">Fuel</th>
+                    <th className="px-4 py-3">Fuel (Start → End)</th>
+                    <th className="px-4 py-3">Fuel Added</th>
                     <th className="px-4 py-3">Distance</th>
                     <th className="px-4 py-3">Cleaning</th>
                     <th className="px-4 py-3">Condition</th>
@@ -303,35 +340,69 @@ export default function AdminReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredTrips.map((t) => (
-                    <tr key={t._id}>
-                      <td className="px-4 py-2.5 font-mono font-bold">{t.tripId}</td>
-                      <td className="px-4 py-2.5">{t.tripDate}</td>
-                      <td className="px-4 py-2.5 font-bold">
-                        {t.vehicleId?.vehicleNumber}
-                      </td>
-                      <td className="px-4 py-2.5">{t.driverId?.fullName}</td>
-                      <td className="px-4 py-2.5 font-mono">
-                        {t.startFuelPercentage}% → {t.endFuelPercentage ?? "—"}%
-                      </td>
-                      <td className="px-4 py-2.5 font-mono">
-                        {t.distanceTravelled ?? "—"} km
-                      </td>
-                      <td className="px-4 py-2.5">{t.cleaningStatus || "—"}</td>
-                      <td className="px-4 py-2.5">{t.vehicleCondition || "—"}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge
-                          variant={
-                            t.closureMethod === "COMPLETED_BY_NEXT_DRIVER"
-                              ? "warning"
-                              : "outline"
-                          }
-                        >
-                          {t.closureMethod || t.tripStatus}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredTrips.map((t) => {
+                    const tankCap = t.vehicleId?.tankCapacity || 0;
+                    const addedPct =
+                      t.fuelQuantity && tankCap > 0
+                        ? Math.round((t.fuelQuantity / tankCap) * 100)
+                        : 0;
+                    return (
+                      <tr key={t._id}>
+                        <td className="px-4 py-2.5 font-mono font-bold">{t.tripId}</td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <div className="font-semibold">{t.tripDate}</div>
+                          <div className="text-[11px] text-slate-500">
+                            In: {t.tripStartTimestamp ? formatColomboTime(t.tripStartTimestamp) : "—"}
+                            {t.closureTimestamp && (
+                              <> • Out: {formatColomboTime(t.closureTimestamp)}</>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-bold">{t.vehicleId?.vehicleNumber}</div>
+                          {t.vehicleId?.vendor && (
+                            <div className="text-[11px] text-slate-500">
+                              {t.vehicleId.vendor}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">{t.driverId?.fullName}</td>
+                        <td className="px-4 py-2.5 font-mono">
+                          {t.startFuelPercentage}% → {t.endFuelPercentage ?? "—"}%
+                        </td>
+                        <td className="px-4 py-2.5 font-mono whitespace-nowrap">
+                          {t.fuelQuantity ? (
+                            <span>
+                              {t.fuelQuantity} L{" "}
+                              {addedPct > 0 && (
+                                <span className="text-[#1565d8] font-bold">
+                                  (+{addedPct}%)
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono">
+                          {t.distanceTravelled ?? "—"} km
+                        </td>
+                        <td className="px-4 py-2.5">{t.cleaningStatus || "—"}</td>
+                        <td className="px-4 py-2.5">{t.vehicleCondition || "—"}</td>
+                        <td className="px-4 py-2.5">
+                          <Badge
+                            variant={
+                              t.closureMethod === "COMPLETED_BY_NEXT_DRIVER"
+                                ? "warning"
+                                : "outline"
+                            }
+                          >
+                            {t.closureMethod || t.tripStatus}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </CardContent>

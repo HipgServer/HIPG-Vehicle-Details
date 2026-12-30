@@ -20,6 +20,8 @@ export interface ITrip extends Document {
   startFuelLevel: FuelLevel;
   startFuelPercentage: number;
   startFuelNotes?: string;
+  startVehicleCondition?: VehicleCondition;
+  startConditionNotes?: string;
 
   endFuelLevel?: FuelLevel;
   endFuelPercentage?: number;
@@ -76,6 +78,12 @@ const TripSchema = new Schema<ITrip>(
     },
     startFuelPercentage: { type: Number, required: true, min: 0, max: 100 },
     startFuelNotes: { type: String, trim: true, default: "" },
+    startVehicleCondition: {
+      type: String,
+      enum: ["Good", "Minor Issue", "Damaged", "Requires Maintenance"],
+      default: "Good",
+    },
+    startConditionNotes: { type: String, trim: true, default: "" },
 
     endFuelLevel: {
       type: String,

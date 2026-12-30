@@ -18,6 +18,7 @@ interface VehicleItem {
   model: string;
   fuelType: "Diesel" | "Petrol" | "Electric" | "Hybrid" | "CNG";
   tankCapacity: number;
+  vendor?: string;
   description?: string;
   notes?: string;
   status: "AVAILABLE" | "IN_USE" | "MAINTENANCE" | "INACTIVE";
@@ -46,6 +47,7 @@ export default function AdminVehiclesPage() {
     model: "",
     fuelType: "Diesel" as VehicleItem["fuelType"],
     tankCapacity: "100",
+    vendor: "",
     description: "",
     notes: "",
     status: "AVAILABLE" as VehicleItem["status"],
@@ -86,6 +88,7 @@ export default function AdminVehiclesPage() {
       model: "",
       fuelType: "Diesel",
       tankCapacity: "100",
+      vendor: "",
       description: "",
       notes: "",
       status: "AVAILABLE",
@@ -102,6 +105,7 @@ export default function AdminVehiclesPage() {
       model: v.model,
       fuelType: v.fuelType,
       tankCapacity: String(v.tankCapacity),
+      vendor: v.vendor || "",
       description: v.description || "",
       notes: v.notes || "",
       status: v.status,
@@ -201,6 +205,11 @@ export default function AdminVehiclesPage() {
                   <span>Fuel: <strong>{v.fuelType}</strong></span>
                   <span>Tank: <strong>{v.tankCapacity} L</strong></span>
                 </div>
+                {v.vendor && (
+                  <p className="text-slate-600">
+                    Vendor: <strong>{v.vendor}</strong>
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
                   <Button variant="outline" size="sm" onClick={() => openEdit(v)}>
                     <Edit className="h-3.5 w-3.5" />
@@ -315,6 +324,14 @@ export default function AdminVehiclesPage() {
                   </div>
                 </div>
 
+                <div className="space-y-1">
+                  <Label>Vendor / Supplier (Optional)</Label>
+                  <Input
+                    placeholder="e.g. Toyota Lanka / ABC Rentals / Company Owned"
+                    value={form.vendor}
+                    onChange={(e) => setForm({ ...form, vendor: e.target.value })}
+                  />
+                </div>
                 <div className="space-y-1">
                   <Label>Description</Label>
                   <Input

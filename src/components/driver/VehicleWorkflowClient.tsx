@@ -27,6 +27,7 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { DriverAuthPanel, type AuthenticatedDriver } from "./DriverAuthPanel";
 import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
 import { ImageCaptureInput } from "./ImageCaptureInput";
+import { MultiImageCaptureInput } from "./MultiImageCaptureInput";
 import { OdometerOcrInput } from "./OdometerOcrInput";
 import { compressImageForUpload } from "@/lib/image-compress";
 import { cn } from "@/lib/utils";
@@ -133,6 +134,11 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
   const [startFuelNotes, setStartFuelNotes] = useState("");
   const [startFuelImage, setStartFuelImage] = useState<File | null>(null);
   const [startOdometerImage, setStartOdometerImage] = useState<File | null>(null);
+  const [startVehicleCondition, setStartVehicleCondition] = useState<
+    "Good" | "Minor Issue" | "Damaged" | "Requires Maintenance"
+  >("Good");
+  const [startConditionNotes, setStartConditionNotes] = useState("");
+  const [startConditionImages, setStartConditionImages] = useState<File[]>([]);
 
   // Complete trip fields
   const [endFuelLevel, setEndFuelLevel] = useState<FuelLevelOption>("3/4");
@@ -153,7 +159,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     "Good" | "Minor Issue" | "Damaged" | "Requires Maintenance"
   >("Good");
   const [problemDescription, setProblemDescription] = useState("");
-  const [conditionImage, setConditionImage] = useState<File | null>(null);
+  const [conditionImages, setConditionImages] = useState<File[]>([]);
   const [specialNotes, setSpecialNotes] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
@@ -262,7 +268,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     setCleaningImage(null);
     setVehicleCondition("Good");
     setProblemDescription("");
-    setConditionImage(null);
+    setConditionImages([]);
     setSpecialNotes("");
   };
 
@@ -293,6 +299,8 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       fd.append("startFuelPercentage", String(startFuelPct));
       fd.append("startOdometer", startOdometer);
       fd.append("startFuelNotes", startFuelNotes);
+      fd.append("startVehicleCondition", startVehicleCondition);
+      fd.append("startConditionNotes", startConditionNotes);
       fd.append("idempotencyKey", `start-${data.vehicle._id}-${Date.now()}`);
       const compressedStartFuel = await compressImageForUpload(startFuelImage);
       fd.append("startFuelImage", compressedStartFuel);
@@ -300,6 +308,9 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       if (startOdometerImage && startOdometerImage !== startFuelImage) {
         const compressedStartOdo = await compressImageForUpload(startOdometerImage);
         fd.append("startOdometerImage", compressedStartOdo);
+      }
+      for (const preFile of startConditionImages) {
+        fd.append("startConditionImages", await compressImageForUpload(preFile));
       }
 
       const res = await fetch("/api/trips/start", { method: "POST", body: fd });
@@ -379,8 +390,8 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       if (cleaningImage) {
         fd.append("cleaningImage", await compressImageForUpload(cleaningImage));
       }
-      if (conditionImage) {
-        fd.append("conditionImage", await compressImageForUpload(conditionImage));
+      for (const cFile of conditionImages) {
+        fd.append("conditionImages", await compressImageForUpload(cFile));
       }
 
       const res = await fetch("/api/trips/complete", { method: "POST", body: fd });
@@ -692,6 +703,54 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                   onChange={(e) => setStartFuelNotes(e.target.value)}
                 />
               </div>
+
+              {/* Optional Pre-Trip Damage / Condition Evidence (Up to 3 Photos) */}
+              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#0b1f3a]">
+                    <Wrench className="h-4 w-4 text-[#1565d8]" />
+                    Pre-Trip Condition / Existing Damage
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    Optional
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    ["Good", "Minor Issue", "Damaged", "Requires Maintenance"] as const
+                  ).map((cond) => (
+                    <button
+                      key={cond}
+                      type="button"
+                      onClick={() => setStartVehicleCondition(cond)}
+                      className={cn(
+                        "rounded-xl border py-1.5 text-[11px] font-bold transition-colors cursor-pointer",
+                        startVehicleCondition === cond
+                          ? cond === "Good"
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-amber-600 text-white border-amber-600"
+                          : "bg-white border-slate-200 text-slate-600"
+                      )}
+                    >
+                      {cond}
+                    </button>
+                  ))}
+                </div>
+                <Textarea
+                  placeholder="Note any existing scratches or bad condition before taking vehicle (optional)..."
+                  value={startConditionNotes}
+                  onChange={(e) => setStartConditionNotes(e.target.value)}
+                  className="bg-white min-h-[64px]"
+                />
+                <MultiImageCaptureInput
+                  label="Existing Damage / Condition Photos"
+                  helperText="Add up to 3 photos if the vehicle already had scratches or issues when taken."
+                  files={startConditionImages}
+                  onChange={setStartConditionImages}
+                  maxFiles={3}
+                  maxSizeMb={settings.maxImageSizeMb}
+                />
+              </div>
             </div>
 
             <Button
@@ -887,14 +946,36 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                     <div className="space-y-3 rounded-2xl bg-blue-50/60 p-3.5 border border-blue-100">
                       <div className="grid grid-cols-2 gap-2.5">
                         <div className="space-y-1">
-                          <Label>Litres</Label>
+                          <Label>Litres Added (Tank: {vehicle.tankCapacity} L)</Label>
                           <Input
                             type="number"
                             min={0}
                             step="0.1"
                             placeholder="e.g. 25"
                             value={fuelQuantity}
-                            onChange={(e) => setFuelQuantity(e.target.value)}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setFuelQuantity(raw);
+                              const litres = Number(raw);
+                              if (
+                                raw !== "" &&
+                                !Number.isNaN(litres) &&
+                                litres > 0 &&
+                                vehicle.tankCapacity > 0
+                              ) {
+                                const addedPct = (litres / vehicle.tankCapacity) * 100;
+                                const estimatedTotal = Math.min(
+                                  100,
+                                  Math.round(activeTrip.startFuelPercentage + addedPct)
+                                );
+                                setEndFuelPct(estimatedTotal);
+                                if (estimatedTotal <= 10) setEndFuelLevel("Empty");
+                                else if (estimatedTotal <= 37) setEndFuelLevel("1/4");
+                                else if (estimatedTotal <= 62) setEndFuelLevel("1/2");
+                                else if (estimatedTotal <= 87) setEndFuelLevel("3/4");
+                                else setEndFuelLevel("Full");
+                              }
+                            }}
                           />
                         </div>
                         <div className="space-y-1">
@@ -905,6 +986,35 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                           />
                         </div>
                       </div>
+                      {Number(fuelQuantity) > 0 && vehicle.tankCapacity > 0 && (
+                        <div className="rounded-xl bg-white border border-blue-200 px-3 py-2 text-xs space-y-0.5">
+                          <p className="font-bold text-[#1565d8]">
+                            +{Number(fuelQuantity)} L ≈ +
+                            {Math.round(
+                              (Number(fuelQuantity) / vehicle.tankCapacity) * 100
+                            )}
+                            % of {vehicle.tankCapacity} L tank
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Start {activeTrip.startFuelPercentage}% + Added{" "}
+                            {Math.round(
+                              (Number(fuelQuantity) / vehicle.tankCapacity) * 100
+                            )}
+                            % → Gauge updated to{" "}
+                            <strong>
+                              {Math.min(
+                                100,
+                                Math.round(
+                                  activeTrip.startFuelPercentage +
+                                    (Number(fuelQuantity) / vehicle.tankCapacity) * 100
+                                )
+                              )}
+                              %
+                            </strong>{" "}
+                            (you can adjust manually if needed).
+                          </p>
+                        </div>
+                      )}
                       <ImageCaptureInput
                         compact
                         label="Fuel Receipt (Optional)"
@@ -986,11 +1096,12 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                         value={problemDescription}
                         onChange={(e) => setProblemDescription(e.target.value)}
                       />
-                      <ImageCaptureInput
-                        compact
-                        label="Damage / Condition Photo"
-                        file={conditionImage}
-                        onChange={setConditionImage}
+                      <MultiImageCaptureInput
+                        label="Damage / Condition Photos"
+                        helperText="Upload up to 3 photos of any new damage or issue found on the vehicle."
+                        files={conditionImages}
+                        onChange={setConditionImages}
+                        maxFiles={3}
                         maxSizeMb={settings.maxImageSizeMb}
                       />
                     </div>

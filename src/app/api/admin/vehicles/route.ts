@@ -13,6 +13,7 @@ const createVehicleSchema = z.object({
   model: z.string().min(1).max(60),
   fuelType: z.enum(["Diesel", "Petrol", "Electric", "Hybrid", "CNG"]),
   tankCapacity: z.coerce.number().min(1).max(5000),
+  vendor: z.string().max(120).optional().default(""),
   description: z.string().max(500).optional().default(""),
   notes: z.string().max(500).optional().default(""),
   status: z.enum(["AVAILABLE", "MAINTENANCE", "INACTIVE"]).optional().default("AVAILABLE"),

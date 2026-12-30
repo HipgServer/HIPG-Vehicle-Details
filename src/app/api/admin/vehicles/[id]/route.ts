@@ -12,6 +12,7 @@ const updateVehicleSchema = z.object({
   model: z.string().min(1).max(60).optional(),
   fuelType: z.enum(["Diesel", "Petrol", "Electric", "Hybrid", "CNG"]).optional(),
   tankCapacity: z.coerce.number().min(1).max(5000).optional(),
+  vendor: z.string().max(120).optional(),
   description: z.string().max(500).optional(),
   notes: z.string().max(500).optional(),
   status: z.enum(["AVAILABLE", "IN_USE", "MAINTENANCE", "INACTIVE"]).optional(),
@@ -82,6 +83,7 @@ export async function PATCH(
       model: existing.model,
       fuelType: existing.fuelType,
       tankCapacity: existing.tankCapacity,
+      vendor: existing.vendor,
       status: existing.status,
     };
 

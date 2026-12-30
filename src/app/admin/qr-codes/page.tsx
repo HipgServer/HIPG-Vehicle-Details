@@ -59,6 +59,7 @@ export default function AdminQrCodesPage() {
     model: "",
     fuelType: "Diesel" as "Diesel" | "Petrol" | "Electric" | "Hybrid" | "CNG",
     tankCapacity: "100",
+    vendor: "",
     description: "",
     notes: "",
   });
@@ -134,6 +135,7 @@ export default function AdminQrCodesPage() {
       model: "",
       fuelType: "Diesel",
       tankCapacity: "100",
+      vendor: "",
       description: "",
       notes: "",
     });
@@ -584,6 +586,17 @@ export default function AdminQrCodesPage() {
                         }
                       />
                     </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Vendor / Supplier (Optional)</Label>
+                    <Input
+                      placeholder="e.g. Toyota Lanka / ABC Rentals / Company Owned"
+                      value={form.vendor}
+                      onChange={(e) =>
+                        setForm({ ...form, vendor: e.target.value })
+                      }
+                    />
                   </div>
 
                   <div className="space-y-1">

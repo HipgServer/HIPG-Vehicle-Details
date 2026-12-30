@@ -6,6 +6,7 @@ export type ImageType =
   | "FUEL_RECEIPT"
   | "ODOMETER_START"
   | "ODOMETER_END"
+  | "PRE_TRIP_CONDITION"
   | "VEHICLE_CONDITION"
   | "CLEANING";
 
@@ -35,6 +36,7 @@ const ImageRecordSchema = new Schema<IImageRecord>(
         "FUEL_RECEIPT",
         "ODOMETER_START",
         "ODOMETER_END",
+        "PRE_TRIP_CONDITION",
         "VEHICLE_CONDITION",
         "CLEANING",
       ],

@@ -178,6 +178,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Support multiple end-of-trip damage / condition images (up to 3) via conditionImages
+    const extraConditionFiles = formData
+      .getAll("conditionImages")
+      .filter((f): f is File => f instanceof File && f.size > 0)
+      .slice(0, 3);
+    for (let i = 0; i < extraConditionFiles.length; i++) {
+      const file = extraConditionFiles[i];
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const res = await uploadImageToStorage({
+        buffer,
+        fileName: file.name || `damage-${i + 1}.jpg`,
+        mimeType: file.type || "image/jpeg",
+        imageType: "VEHICLE_CONDITION",
+        vehicleCode: vehicle.vehicleNumber,
+        tripId: trip.tripId,
+      });
+      uploadedImages.push({ imageType: "VEHICLE_CONDITION", ...res });
+    }
+
     const isSameDriver = String(trip.driverId) === String(completingDriver._id);
     const closureMethod = isSameDriver ? "NORMAL" : "COMPLETED_BY_NEXT_DRIVER";
     const now = new Date();

@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
     const trips = await Trip.find(filter)
       .sort({ tripStartTimestamp: -1 })
       .limit(1000)
-      .populate("vehicleId", "vehicleNumber vehicleType brand model fuelType tankCapacity")
+      .populate("vehicleId", "vehicleNumber vehicleType brand model fuelType tankCapacity vendor")
       .populate("driverId", "fullName employeeId department")
       .populate("completedBy", "fullName employeeId email")
       .lean();
