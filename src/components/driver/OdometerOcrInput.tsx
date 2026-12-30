@@ -42,20 +42,62 @@ export function OdometerOcrInput({
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
+  const [scanLabel, setScanLabel] = useState("Reading digits...");
   const [progress, setProgress] = useState(0);
   const [candidates, setCandidates] = useState<number[]>([]);
   const [status, setStatus] = useState<"idle" | "success" | "not_found">("idle");
+  const [engineUsed, setEngineUsed] = useState<string>("Auto OCR");
   const [confidence, setConfidence] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const runOcr = async (file: File) => {
     setScanning(true);
-    setProgress(0);
+    setProgress(25);
+    setScanLabel("Scanning with PaddleOCR...");
     setStatus("idle");
     setCandidates([]);
     setConfidence(null);
 
     try {
+      // 1. Try self-hosted PaddleOCR microservice first via /api/ocr/odometer
+      const fd = new FormData();
+      fd.append("file", file);
+      if (startOdometer !== undefined) {
+        fd.append("minExpected", String(startOdometer));
+      }
+
+      const apiRes = await fetch("/api/ocr/odometer", {
+        method: "POST",
+        body: fd,
+      });
+
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        if (!json.fallback) {
+          setProgress(100);
+          setEngineUsed("PaddleOCR");
+          setConfidence(json.confidence ?? null);
+          setCandidates(Array.isArray(json.candidates) ? json.candidates : []);
+
+          if (json.value !== null && json.value !== undefined) {
+            onChange(String(json.value));
+            setStatus("success");
+            toast.success(
+              `PaddleOCR detected: ${Number(json.value).toLocaleString()} km. Please verify.`
+            );
+          } else {
+            setStatus("not_found");
+            toast.warning("Could not read digits clearly. Please enter manually.");
+          }
+          return;
+        }
+      }
+
+      // 2. Seamless automatic fallback to free in-browser Tesseract.js OCR
+      setEngineUsed("Tesseract OCR");
+      setScanLabel("Reading digits locally...");
+      setProgress(0);
+
       const result = await readOdometerFromImage(file, {
         minExpected: startOdometer,
         onProgress: (p) => setProgress(p),
@@ -113,7 +155,7 @@ export function OdometerOcrInput({
         </Label>
         <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1565d8]">
           <ScanText className="h-3 w-3" />
-          Auto OCR
+          {engineUsed}
         </span>
       </div>
 
@@ -171,7 +213,7 @@ export function OdometerOcrInput({
               <>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-[#1565d8]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Reading digits... {progress}%
+                  {scanLabel} {progress > 0 ? `${progress}%` : ""}
                 </p>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                   <div
@@ -183,7 +225,7 @@ export function OdometerOcrInput({
             ) : status === "success" ? (
               <p className="flex items-center gap-1 text-xs font-bold text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                Detected{confidence !== null ? ` (${confidence}% conf.)` : ""} — verify below
+                {engineUsed} detected{confidence !== null ? ` (${confidence}%)` : ""} — verify below
               </p>
             ) : status === "not_found" ? (
               <p className="flex items-center gap-1 text-xs font-semibold text-amber-700">
@@ -258,4 +300,3 @@ export function OdometerOcrInput({
     </div>
   );
 }
-
