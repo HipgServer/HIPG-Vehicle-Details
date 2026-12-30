@@ -11,9 +11,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Allow login page and login/logout API endpoints
+  // Allow login/logout API endpoints unconditionally
   if (
-    pathname === "/admin/login" ||
     pathname === "/api/admin/auth/login" ||
     pathname === "/api/admin/auth/logout"
   ) {
@@ -22,6 +21,14 @@ export async function proxy(request: NextRequest) {
 
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
   const session = token ? await verifyAdminToken(token) : null;
+
+  // If already logged in and visiting /admin/login, redirect smoothly to /admin
+  if (pathname === "/admin/login") {
+    if (session) {
+      return NextResponse.redirect(new URL("/admin", request.url));
+    }
+    return NextResponse.next();
+  }
 
   if (!session) {
     if (isAdminApi) {
