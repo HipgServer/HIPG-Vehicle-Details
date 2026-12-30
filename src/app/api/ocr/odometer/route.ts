@@ -6,14 +6,19 @@ interface ParsedOdometer {
   candidates: number[];
   confidence: number;
   rawText: string;
+  modelUsed?: string;
 }
+
+type GeminiAttemptResult =
+  | { ok: true; data: ParsedOdometer }
+  | { ok: false; error: string; status: number };
 
 async function readWithGemini(
   file: File,
   apiKey: string,
   minExpected?: number
-): Promise<ParsedOdometer | null> {
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+): Promise<GeminiAttemptResult> {
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-flash-latest";
   const buffer = Buffer.from(await file.arrayBuffer());
   const base64Data = buffer.toString("base64");
   const mimeType = file.type || "image/jpeg";
@@ -35,7 +40,7 @@ If the odometer reading cannot be read clearly, return:
   )}`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  const timeoutId = setTimeout(() => controller.abort(), 25_000);
 
   try {
     const res = await fetch(endpoint, {
@@ -65,14 +70,30 @@ If the odometer reading cannot be read clearly, return:
     clearTimeout(timeoutId);
 
     if (!res.ok) {
-      console.warn(`Gemini OCR returned HTTP ${res.status}`);
-      return null;
+      const errBody = await res.text().catch(() => "");
+      console.error(`Gemini OCR HTTP ${res.status} (${model}):`, errBody);
+      let shortMsg = errBody.slice(0, 200);
+      try {
+        const parsedErr = JSON.parse(errBody);
+        shortMsg = parsedErr?.error?.message || shortMsg;
+      } catch {}
+      return {
+        ok: false,
+        status: res.status,
+        error: `Gemini (${model}) HTTP ${res.status}: ${shortMsg}`,
+      };
     }
 
     const json = await res.json();
     const rawText: string =
       json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-    if (!rawText) return null;
+    if (!rawText) {
+      return {
+        ok: false,
+        status: 502,
+        error: `Gemini (${model}) returned an empty response.`,
+      };
+    }
 
     const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
     const parsed = JSON.parse(cleaned);
@@ -102,15 +123,25 @@ If the odometer reading cannot be read clearly, return:
         : 0;
 
     return {
-      value,
-      candidates: candidates.slice(0, 5),
-      confidence,
-      rawText,
+      ok: true,
+      data: {
+        value,
+        candidates: candidates.slice(0, 5),
+        confidence,
+        rawText,
+        modelUsed: model,
+      },
     };
   } catch (err) {
     clearTimeout(timeoutId);
-    console.warn("Gemini OCR error:", err);
-    return null;
+    const msg =
+      err instanceof Error
+        ? err.name === "AbortError"
+          ? `Gemini (${model}) timed out after 25s.`
+          : `Gemini (${model}) error: ${err.message}`
+        : "Unknown Gemini error";
+    console.error(msg);
+    return { ok: false, status: 504, error: msg };
   }
 }
 
@@ -133,64 +164,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No image file provided." }, { status: 400 });
   }
 
-  // 1. Primary: Google Gemini Vision AI (runs directly on Vercel, free daily tier)
+  // Gemini Vision AI ONLY (Tesseract fallback temporarily disabled for verification)
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
-  if (geminiApiKey) {
-    const geminiResult = await readWithGemini(file, geminiApiKey, minExpected);
-    if (geminiResult) {
-      return NextResponse.json({
-        fallback: false,
+  if (!geminiApiKey) {
+    return NextResponse.json(
+      {
+        error:
+          "GEMINI_API_KEY is not configured on the server. Add it in Vercel Environment Variables and redeploy.",
         engine: "Gemini AI",
-        ...geminiResult,
-      });
-    }
+      },
+      { status: 500 }
+    );
   }
 
-  // 2. Secondary: Self-hosted PaddleOCR microservice (if OCR_SERVICE_URL is configured)
-  const serviceUrl = process.env.OCR_SERVICE_URL?.trim().replace(/\/+$/, "");
-  if (serviceUrl) {
-    try {
-      const forwardForm = new FormData();
-      forwardForm.append("file", file, file.name || "meter.jpg");
-      if (minExpected !== undefined && Number.isFinite(minExpected)) {
-        forwardForm.append("min_expected", String(minExpected));
-      }
-
-      const headers: Record<string, string> = {};
-      if (process.env.OCR_SERVICE_API_KEY) {
-        headers["x-ocr-api-key"] = process.env.OCR_SERVICE_API_KEY;
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15_000);
-
-      const res = await fetch(`${serviceUrl}/ocr/odometer`, {
-        method: "POST",
-        headers,
-        body: forwardForm,
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        const data = await res.json();
-        return NextResponse.json({
-          fallback: false,
-          engine: "PaddleOCR",
-          value: data.value ?? null,
-          candidates: Array.isArray(data.candidates) ? data.candidates : [],
-          confidence: data.confidence ?? 0,
-          rawText: data.rawText ?? "",
-        });
-      }
-    } catch (err) {
-      console.warn("PaddleOCR service unreachable, falling back to Tesseract:", err);
-    }
+  const result = await readWithGemini(file, geminiApiKey, minExpected);
+  if (!result.ok) {
+    return NextResponse.json(
+      { error: result.error, engine: "Gemini AI" },
+      { status: 502 }
+    );
   }
 
-  // 3. Final fallback: In-browser Tesseract.js OCR (100% free, zero config)
   return NextResponse.json({
-    fallback: true,
-    reason: "Using in-browser Tesseract.js OCR fallback",
+    fallback: false,
+    engine: "Gemini AI",
+    ...result.data,
   });
 }

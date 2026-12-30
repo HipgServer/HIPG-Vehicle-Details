@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Input, Label } from "@/components/ui/input";
-import { readOdometerFromImage } from "@/lib/odometer-ocr";
 import { cn } from "@/lib/utils";
 
 interface OdometerOcrInputProps {
@@ -46,20 +45,22 @@ export function OdometerOcrInput({
   const [progress, setProgress] = useState(0);
   const [candidates, setCandidates] = useState<number[]>([]);
   const [status, setStatus] = useState<"idle" | "success" | "not_found">("idle");
-  const [engineUsed, setEngineUsed] = useState<string>("Auto OCR");
+  const [engineUsed, setEngineUsed] = useState<string>("Gemini AI");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confidence, setConfidence] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const runOcr = async (file: File) => {
     setScanning(true);
-    setProgress(25);
-    setScanLabel("Scanning meter photo...");
+    setProgress(35);
+    setScanLabel("Scanning with Gemini AI...");
     setStatus("idle");
+    setErrorMsg(null);
     setCandidates([]);
     setConfidence(null);
 
     try {
-      // 1. Try server-side OCR first (Gemini AI → PaddleOCR) via /api/ocr/odometer
+      // Strictly call Gemini Vision AI (Tesseract fallback temporarily disabled)
       const fd = new FormData();
       fd.append("file", file);
       if (startOdometer !== undefined) {
@@ -71,53 +72,39 @@ export function OdometerOcrInput({
         body: fd,
       });
 
-      if (apiRes.ok) {
-        const json = await apiRes.json();
-        if (!json.fallback) {
-          const detectedEngine = json.engine || "Gemini AI";
-          setProgress(100);
-          setEngineUsed(detectedEngine);
-          setConfidence(json.confidence ?? null);
-          setCandidates(Array.isArray(json.candidates) ? json.candidates : []);
+      const json = await apiRes.json();
 
-          if (json.value !== null && json.value !== undefined) {
-            onChange(String(json.value));
-            setStatus("success");
-            toast.success(
-              `${detectedEngine} detected: ${Number(json.value).toLocaleString()} km. Please verify.`
-            );
-          } else {
-            setStatus("not_found");
-            toast.warning("Could not read digits clearly. Please enter manually.");
-          }
-          return;
-        }
+      if (!apiRes.ok) {
+        const msg = json?.error || `Gemini AI failed (HTTP ${apiRes.status})`;
+        setStatus("not_found");
+        setErrorMsg(msg);
+        toast.error(msg);
+        return;
       }
 
-      // 2. Seamless automatic fallback to free in-browser Tesseract.js OCR
-      setEngineUsed("Tesseract OCR");
-      setScanLabel("Reading digits locally...");
-      setProgress(0);
+      const detectedEngine = json.engine || "Gemini AI";
+      setProgress(100);
+      setEngineUsed(detectedEngine);
+      setConfidence(json.confidence ?? null);
+      setCandidates(Array.isArray(json.candidates) ? json.candidates : []);
 
-      const result = await readOdometerFromImage(file, {
-        minExpected: startOdometer,
-        onProgress: (p) => setProgress(p),
-      });
-
-      setConfidence(result.confidence);
-      setCandidates(result.candidates);
-
-      if (result.value !== null) {
-        onChange(String(result.value));
+      if (json.value !== null && json.value !== undefined) {
+        onChange(String(json.value));
         setStatus("success");
-        toast.success(`Odometer detected: ${result.value.toLocaleString()} km. Please verify.`);
+        toast.success(
+          `${detectedEngine} detected: ${Number(json.value).toLocaleString()} km. Please verify.`
+        );
       } else {
         setStatus("not_found");
-        toast.warning("Could not read digits clearly. Please enter the reading manually.");
+        setErrorMsg("Gemini AI could not read digits clearly. Please enter manually.");
+        toast.warning("Could not read digits clearly. Please enter manually.");
       }
-    } catch {
+    } catch (err) {
+      const msg =
+        err instanceof Error ? `Scan error: ${err.message}` : "Gemini AI scan failed.";
       setStatus("not_found");
-      toast.error("OCR scan failed. Please enter the odometer reading manually.");
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setScanning(false);
     }
@@ -229,9 +216,9 @@ export function OdometerOcrInput({
                 {engineUsed} detected{confidence !== null ? ` (${confidence}%)` : ""} — verify below
               </p>
             ) : status === "not_found" ? (
-              <p className="flex items-center gap-1 text-xs font-semibold text-amber-700">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                Digits unclear — type manually or retake
+              <p className="flex items-start gap-1 text-xs font-semibold text-red-700 break-words">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>{errorMsg || "Digits unclear — type manually or retake"}</span>
               </p>
             ) : photoFile ? (
               <p className="truncate text-xs text-slate-600">{photoFile.name}</p>
