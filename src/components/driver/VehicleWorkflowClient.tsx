@@ -27,6 +27,7 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { DriverAuthPanel, type AuthenticatedDriver } from "./DriverAuthPanel";
 import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
 import { ImageCaptureInput } from "./ImageCaptureInput";
+import { OdometerOcrInput } from "./OdometerOcrInput";
 import { cn } from "@/lib/utils";
 
 const DRIVER_CACHE_KEY = "vdl_driver_cache";
@@ -633,31 +634,16 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                 maxSizeMb={settings.maxImageSizeMb}
               />
 
-              <div className="space-y-1.5">
-                <Label htmlFor="startOdo">
-                  Starting Odometer (km) <span className="text-red-500">*</span>
-                </Label>
-                <Input
-                  id="startOdo"
-                  type="number"
-                  min={0}
-                  inputMode="numeric"
-                  placeholder="e.g. 125000"
-                  value={startOdometer}
-                  onChange={(e) => setStartOdometer(e.target.value)}
-                />
-              </div>
-
-              {settings.requireOdometerPhoto && (
-                <ImageCaptureInput
-                  compact
-                  label="Starting Odometer Photo"
-                  required
-                  file={startOdometerImage}
-                  onChange={setStartOdometerImage}
-                  maxSizeMb={settings.maxImageSizeMb}
-                />
-              )}
+              <OdometerOcrInput
+                id="startOdo"
+                label="Starting Odometer (km)"
+                value={startOdometer}
+                onChange={setStartOdometer}
+                photoFile={startOdometerImage}
+                onPhotoChange={setStartOdometerImage}
+                requiredPhoto={settings.requireOdometerPhoto}
+                placeholder="e.g. 125000"
+              />
 
               <div className="space-y-1.5">
                 <Label htmlFor="startNotes">Notes (Optional)</Label>
@@ -825,25 +811,16 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
                   maxSizeMb={settings.maxImageSizeMb}
                 />
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="endOdo">
-                    Ending Odometer (km) <span className="text-red-500">*</span>
-                  </Label>
-                  <Input
-                    id="endOdo"
-                    type="number"
-                    min={activeTrip.startOdometer}
-                    inputMode="numeric"
-                    placeholder={`>= ${activeTrip.startOdometer}`}
-                    value={endOdometer}
-                    onChange={(e) => setEndOdometer(e.target.value)}
-                  />
-                  {endOdometer && Number(endOdometer) >= activeTrip.startOdometer && (
-                    <p className="text-xs font-bold text-emerald-700">
-                      Distance: {Number(endOdometer) - activeTrip.startOdometer} km
-                    </p>
-                  )}
-                </div>
+                <OdometerOcrInput
+                  id="endOdo"
+                  label="Ending Odometer (km)"
+                  value={endOdometer}
+                  onChange={setEndOdometer}
+                  photoFile={endOdometerImage}
+                  onPhotoChange={setEndOdometerImage}
+                  startOdometer={activeTrip.startOdometer}
+                  placeholder={`>= ${activeTrip.startOdometer}`}
+                />
 
                 {/* Fuel Added Radio Row matching mockup */}
                 <div className="space-y-2.5 pt-1">
