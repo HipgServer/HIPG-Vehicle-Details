@@ -150,10 +150,19 @@ function getFolderSegments(
     const leaf = imageType === "FUEL_RECEIPT" ? "FUEL_RECEIPTS" : imageType;
     return [appRoot, "Fuel-Images", year, month, vehicleCode, tripId, leaf];
   }
-  if (imageType === "ODOMETER_START" || imageType === "ODOMETER_END") {
+  if (
+    imageType === "ODOMETER_START" ||
+    imageType === "ODOMETER_END" ||
+    imageType === "HANDOVER_OUT" ||
+    imageType === "HANDOVER_RETURN"
+  ) {
     return [appRoot, "Odometer-Images", year, month, vehicleCode, tripId];
   }
-  if (imageType === "VEHICLE_CONDITION" || imageType === "PRE_TRIP_CONDITION") {
+  if (
+    imageType === "VEHICLE_CONDITION" ||
+    imageType === "PRE_TRIP_CONDITION" ||
+    imageType === "HANDOVER_DAMAGE"
+  ) {
     return [appRoot, "Vehicle-Condition", year, month, vehicleCode, tripId];
   }
   return [appRoot, "Cleaning-Images", year, month, vehicleCode, tripId];

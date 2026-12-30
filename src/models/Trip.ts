@@ -6,6 +6,22 @@ export type CleaningStatus = "Cleaned" | "Washed" | "Need to Wash" | "Not Cleane
 export type VehicleCondition = "Good" | "Minor Issue" | "Damaged" | "Requires Maintenance";
 export type ClosureMethod = "NORMAL" | "COMPLETED_BY_NEXT_DRIVER" | "ADMIN_MANUAL";
 
+export interface IHandoverRecord {
+  handoverId: string;
+  status: "HANDED_OVER" | "RETURNED";
+  toDriverId?: Types.ObjectId | null;
+  toExternalName?: string;
+  specialNote?: string;
+  handedOverAt: Date;
+  handoverOdometer?: number;
+  handoverImageId?: Types.ObjectId | null;
+  returnedAt?: Date;
+  returnOdometer?: number;
+  returnImageId?: Types.ObjectId | null;
+  returnDamageNote?: string;
+  returnDamageImageIds?: Types.ObjectId[];
+}
+
 export interface ITrip extends Document {
   tripId: string;
   vehicleId: Types.ObjectId;
@@ -47,6 +63,8 @@ export interface ITrip extends Document {
   completedByModel?: "Driver" | "AdminUser";
   closureMethod?: ClosureMethod;
   closureReason?: string;
+
+  handovers?: IHandoverRecord[];
 
   idempotencyKey?: string;
   createdAt: Date;
@@ -121,6 +139,29 @@ const TripSchema = new Schema<ITrip>(
       enum: ["NORMAL", "COMPLETED_BY_NEXT_DRIVER", "ADMIN_MANUAL"],
     },
     closureReason: { type: String, trim: true, default: "" },
+
+    handovers: [
+      {
+        handoverId: { type: String, required: true },
+        status: {
+          type: String,
+          enum: ["HANDED_OVER", "RETURNED"],
+          default: "HANDED_OVER",
+          required: true,
+        },
+        toDriverId: { type: Schema.Types.ObjectId, ref: "Driver", default: null },
+        toExternalName: { type: String, trim: true, default: "" },
+        specialNote: { type: String, trim: true, default: "" },
+        handedOverAt: { type: Date, required: true, default: Date.now },
+        handoverOdometer: { type: Number, min: 0 },
+        handoverImageId: { type: Schema.Types.ObjectId, ref: "ImageRecord", default: null },
+        returnedAt: { type: Date },
+        returnOdometer: { type: Number, min: 0 },
+        returnImageId: { type: Schema.Types.ObjectId, ref: "ImageRecord", default: null },
+        returnDamageNote: { type: String, trim: true, default: "" },
+        returnDamageImageIds: [{ type: Schema.Types.ObjectId, ref: "ImageRecord" }],
+      },
+    ],
 
     idempotencyKey: { type: String, unique: true, sparse: true },
   },

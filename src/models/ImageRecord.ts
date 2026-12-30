@@ -8,7 +8,10 @@ export type ImageType =
   | "ODOMETER_END"
   | "PRE_TRIP_CONDITION"
   | "VEHICLE_CONDITION"
-  | "CLEANING";
+  | "CLEANING"
+  | "HANDOVER_OUT"
+  | "HANDOVER_RETURN"
+  | "HANDOVER_DAMAGE";
 
 export interface IImageRecord extends Document {
   tripId: Types.ObjectId;
@@ -39,6 +42,9 @@ const ImageRecordSchema = new Schema<IImageRecord>(
         "PRE_TRIP_CONDITION",
         "VEHICLE_CONDITION",
         "CLEANING",
+        "HANDOVER_OUT",
+        "HANDOVER_RETURN",
+        "HANDOVER_DAMAGE",
       ],
       required: true,
       index: true,

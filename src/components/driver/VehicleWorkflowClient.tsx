@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRightLeft,
   Calendar,
   Car,
   CheckCircle2,
@@ -25,6 +26,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { DriverAuthPanel, type AuthenticatedDriver } from "./DriverAuthPanel";
+import { DriverSearchSelect, type DriverOption } from "./DriverSearchSelect";
 import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
 import { ImageCaptureInput } from "./ImageCaptureInput";
 import { MultiImageCaptureInput } from "./MultiImageCaptureInput";
@@ -62,6 +64,16 @@ interface ActiveTripData {
     fullName: string;
     employeeId: string;
   } | null;
+  activeHandover?: {
+    handoverId: string;
+    receiverName: string;
+    isExternal: boolean;
+    specialNote: string;
+    handedOverAt: string;
+    handedOverColomboTime: string;
+    handoverOdometer: number | null;
+  } | null;
+  handoverCount?: number;
 }
 
 interface LookupResponse {
@@ -85,6 +97,8 @@ type WorkflowStage =
   | "SELECT_DRIVER"
   | "NEW_TRIP"
   | "ACTIVE_TRIP_SAME_DRIVER"
+  | "HANDOVER_OUT"
+  | "HANDOVER_RETURN"
   | "COMPLETE_MY_TRIP"
   | "PREVIOUS_TRIP_UNFINISHED"
   | "PREVIOUS_TRIP_COMPLETED_PROMPT"
@@ -165,6 +179,20 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [lastCompletedDistance, setLastCompletedDistance] = useState<number | null>(null);
   const [lastCompletedMessage, setLastCompletedMessage] = useState("");
+
+  // Temporary Vehicle Handover state (trip remains ACTIVE under original driver)
+  const [handoverMode, setHandoverMode] = useState<"registered" | "external">("registered");
+  const [handoverDriver, setHandoverDriver] = useState<DriverOption | null>(null);
+  const [handoverExternalName, setHandoverExternalName] = useState("");
+  const [handoverSpecialNote, setHandoverSpecialNote] = useState("");
+  const [handoverOdometer, setHandoverOdometer] = useState("");
+  const [handoverMeterImage, setHandoverMeterImage] = useState<File | null>(null);
+
+  // Return from temporary handover state
+  const [returnOdometer, setReturnOdometer] = useState("");
+  const [returnMeterImage, setReturnMeterImage] = useState<File | null>(null);
+  const [returnDamageNote, setReturnDamageNote] = useState("");
+  const [returnDamageImages, setReturnDamageImages] = useState<File[]>([]);
 
   const routeByDriverAndTrip = useCallback(
     (driver: AuthenticatedDriver, trip: ActiveTripData | null) => {
@@ -429,6 +457,96 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     }
   };
 
+  const handleHandoverOut = async () => {
+    if (!data?.activeTrip) return;
+    if (handoverMode === "registered" && !handoverDriver) {
+      toast.error("Please select a driver from the list or switch to 'Not in List'.");
+      return;
+    }
+    if (handoverMode === "external" && !handoverExternalName.trim()) {
+      toast.error("Please enter the person's name.");
+      return;
+    }
+    if (!handoverMeterImage) {
+      toast.error("Please take a meter photo before handing over the vehicle.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append("tripId", data.activeTrip._id);
+      if (handoverMode === "registered" && handoverDriver) {
+        fd.append("toDriverId", handoverDriver._id);
+      } else {
+        fd.append("toExternalName", handoverExternalName.trim());
+      }
+      fd.append("specialNote", handoverSpecialNote.trim());
+      if (handoverOdometer) fd.append("handoverOdometer", handoverOdometer);
+      fd.append("handoverMeterImage", await compressImageForUpload(handoverMeterImage));
+
+      const res = await fetch("/api/trips/handover", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "Failed to record handover.");
+        return;
+      }
+
+      toast.success(json.message);
+      setHandoverDriver(null);
+      setHandoverExternalName("");
+      setHandoverSpecialNote("");
+      setHandoverOdometer("");
+      setHandoverMeterImage(null);
+      await loadVehicle();
+      setStage("ACTIVE_TRIP_SAME_DRIVER");
+    } catch {
+      toast.error("Upload or network error during handover.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleHandoverReturn = async () => {
+    if (!data?.activeTrip?.activeHandover) return;
+    if (!returnMeterImage) {
+      toast.error("Please take a meter photo to receive the vehicle back.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const fd = new FormData();
+      fd.append("tripId", data.activeTrip._id);
+      fd.append("handoverId", data.activeTrip.activeHandover.handoverId);
+      if (returnOdometer) fd.append("returnOdometer", returnOdometer);
+      fd.append("returnDamageNote", returnDamageNote.trim());
+      fd.append("returnMeterImage", await compressImageForUpload(returnMeterImage));
+      for (const df of returnDamageImages) {
+        fd.append("returnDamageImages", await compressImageForUpload(df));
+      }
+
+      const res = await fetch("/api/trips/handover/return", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json.error || "Failed to record vehicle return.");
+        return;
+      }
+
+      toast.success(json.message);
+      setReturnOdometer("");
+      setReturnMeterImage(null);
+      setReturnDamageNote("");
+      setReturnDamageImages([]);
+      await loadVehicle();
+      setStage("ACTIVE_TRIP_SAME_DRIVER");
+    } catch {
+      toast.error("Upload or network error while receiving vehicle back.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (stage === "LOADING") {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f4f7fc] p-6">
@@ -468,6 +586,8 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     SELECT_DRIVER: "Driver Login",
     NEW_TRIP: "Start Trip",
     ACTIVE_TRIP_SAME_DRIVER: "Trip In Progress",
+    HANDOVER_OUT: "Vehicle Handover",
+    HANDOVER_RETURN: "Receive Vehicle Back",
     COMPLETE_MY_TRIP: "Complete Trip",
     PREVIOUS_TRIP_UNFINISHED: "Previous Trip",
     PREVIOUS_TRIP_COMPLETED_PROMPT: "Success",
@@ -478,6 +598,8 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     if (stage === "SELECT_DRIVER") setStage("VEHICLE_DETAILS");
     else if (stage === "NEW_TRIP") setStage("VEHICLE_DETAILS");
     else if (stage === "COMPLETE_MY_TRIP") setStage("ACTIVE_TRIP_SAME_DRIVER");
+    else if (stage === "HANDOVER_OUT" || stage === "HANDOVER_RETURN")
+      setStage("ACTIVE_TRIP_SAME_DRIVER");
     else if (stage === "PREVIOUS_TRIP_UNFINISHED" || stage === "ACTIVE_TRIP_SAME_DRIVER")
       setStage("VEHICLE_DETAILS");
     else window.location.href = "/";
@@ -831,19 +953,247 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
               </div>
             </div>
 
-            <Button
-              size="lg"
-              className="w-full h-13 text-base"
-              onClick={() => setStage("COMPLETE_MY_TRIP")}
-            >
-              Complete Trip
-            </Button>
+            {activeTrip.activeHandover ? (
+              <>
+                <div className="rounded-3xl border border-amber-300 bg-amber-50 p-4 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-amber-900">
+                    <ArrowRightLeft className="h-4 w-4 text-amber-600" />
+                    Currently Handed Over
+                  </div>
+                  <p className="text-amber-900">
+                    Given to <strong>{activeTrip.activeHandover.receiverName}</strong>
+                    {activeTrip.activeHandover.isExternal && " (External)"} at{" "}
+                    <strong>{activeTrip.activeHandover.handedOverColomboTime}</strong>.
+                  </p>
+                  {activeTrip.activeHandover.handoverOdometer !== null && (
+                    <p className="font-mono text-amber-800">
+                      Handover Odometer:{" "}
+                      <strong>
+                        {activeTrip.activeHandover.handoverOdometer.toLocaleString()} km
+                      </strong>
+                    </p>
+                  )}
+                  {activeTrip.activeHandover.specialNote && (
+                    <p className="rounded-xl bg-white/80 p-2 text-slate-700 border border-amber-200">
+                      Note: {activeTrip.activeHandover.specialNote}
+                    </p>
+                  )}
+                  <p className="text-[11px] font-semibold text-amber-800">
+                    Your trip is still ACTIVE. Tap below once the vehicle is returned.
+                  </p>
+                </div>
+
+                <Button
+                  size="lg"
+                  className="w-full h-13 text-base bg-emerald-600 hover:bg-emerald-700"
+                  onClick={() => setStage("HANDOVER_RETURN")}
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  Receive Vehicle Back
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  className="w-full h-13 text-base border border-blue-200"
+                  onClick={() => setStage("HANDOVER_OUT")}
+                >
+                  <ArrowRightLeft className="h-5 w-5" />
+                  Vehicle Handover
+                </Button>
+
+                <Button
+                  size="lg"
+                  className="w-full h-13 text-base"
+                  onClick={() => setStage("COMPLETE_MY_TRIP")}
+                >
+                  Complete Trip
+                </Button>
+              </>
+            )}
 
             <Link href="/history" className="block">
               <Button variant="outline" size="lg" className="w-full h-12 text-sm">
                 View Trip History
               </Button>
             </Link>
+          </div>
+        )}
+
+        {/* TEMPORARY HANDOVER OUT SCREEN */}
+        {stage === "HANDOVER_OUT" && activeTrip && (
+          <div className="space-y-4">
+            <div className="rounded-3xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900">
+              <p className="font-bold">Temporary Handover — Trip Stays Active</p>
+              <p className="mt-0.5">
+                Hand over <strong>{vehicle.vehicleNumber}</strong> temporarily. Your trip{" "}
+                <strong className="font-mono">{activeTrip.tripId}</strong> will{" "}
+                <strong>NOT</strong> end and continues when returned.
+              </p>
+            </div>
+
+            <div className="rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-4">
+              <div className="grid grid-cols-2 gap-1.5 rounded-full bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setHandoverMode("registered")}
+                  className={cn(
+                    "rounded-full py-2 text-xs font-bold cursor-pointer transition-all",
+                    handoverMode === "registered"
+                      ? "bg-[#1565d8] text-white shadow-xs"
+                      : "text-slate-600"
+                  )}
+                >
+                  Driver List
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHandoverMode("external")}
+                  className={cn(
+                    "rounded-full py-2 text-xs font-bold cursor-pointer transition-all",
+                    handoverMode === "external"
+                      ? "bg-[#1565d8] text-white shadow-xs"
+                      : "text-slate-600"
+                  )}
+                >
+                  Not in List
+                </button>
+              </div>
+
+              {handoverMode === "registered" ? (
+                <DriverSearchSelect
+                  value={handoverDriver?._id || ""}
+                  onSelect={setHandoverDriver}
+                  excludeDriverId={activeTrip.driver?._id}
+                  label="Hand Over To (Search Driver)"
+                  placeholder="Search driver by name or ID..."
+                />
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <Label>Driver / Person Name *</Label>
+                    <Input
+                      placeholder="Enter name of person taking vehicle"
+                      value={handoverExternalName}
+                      onChange={(e) => setHandoverExternalName(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <Label>Special Note (Optional)</Label>
+                <Textarea
+                  placeholder="Reason / note for this handover..."
+                  value={handoverSpecialNote}
+                  onChange={(e) => setHandoverSpecialNote(e.target.value)}
+                  className="min-h-[68px]"
+                />
+              </div>
+
+              <OdometerOcrInput
+                id="handoverOdo"
+                label="Handover Meter Photo & Odometer (km)"
+                value={handoverOdometer}
+                onChange={setHandoverOdometer}
+                photoFile={handoverMeterImage}
+                onPhotoChange={setHandoverMeterImage}
+                startOdometer={activeTrip.startOdometer}
+                requiredPhoto
+                placeholder="Optional reading (photo req.)"
+              />
+            </div>
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base"
+              disabled={submitting}
+              onClick={handleHandoverOut}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Saving Handover...
+                </>
+              ) : (
+                "Confirm Handover"
+              )}
+            </Button>
+          </div>
+        )}
+
+        {/* RECEIVE VEHICLE BACK SCREEN */}
+        {stage === "HANDOVER_RETURN" && activeTrip?.activeHandover && (
+          <div className="space-y-4">
+            <div className="rounded-3xl bg-[#edf4ff] border border-blue-100 p-4 text-xs text-[#0b1f3a]">
+              <p className="font-bold">Receiving Vehicle Back</p>
+              <p className="mt-0.5 text-slate-600">
+                From <strong>{activeTrip.activeHandover.receiverName}</strong> (handed over at{" "}
+                {activeTrip.activeHandover.handedOverColomboTime}). Your original trip{" "}
+                <strong className="font-mono">{activeTrip.tripId}</strong> will continue.
+              </p>
+            </div>
+
+            <div className="rounded-3xl bg-white p-5 border border-slate-200/80 shadow-xs space-y-4">
+              <OdometerOcrInput
+                id="returnOdo"
+                label="Return Meter Photo & Odometer (km)"
+                value={returnOdometer}
+                onChange={setReturnOdometer}
+                photoFile={returnMeterImage}
+                onPhotoChange={setReturnMeterImage}
+                startOdometer={
+                  activeTrip.activeHandover.handoverOdometer ?? activeTrip.startOdometer
+                }
+                requiredPhoto
+                placeholder="Optional reading (photo req.)"
+              />
+
+              {/* Optional Damage Report if anything happened during handover */}
+              <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#0b1f3a]">
+                    <Wrench className="h-4 w-4 text-amber-600" />
+                    Any Damage During Handover?
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    Optional
+                  </span>
+                </div>
+                <Textarea
+                  placeholder="Add note if any scratch or damage happened (optional)..."
+                  value={returnDamageNote}
+                  onChange={(e) => setReturnDamageNote(e.target.value)}
+                  className="bg-white min-h-[64px]"
+                />
+                <MultiImageCaptureInput
+                  label="Damage Photos"
+                  helperText="Upload up to 3 photos if the vehicle was damaged (optional)."
+                  files={returnDamageImages}
+                  onChange={setReturnDamageImages}
+                  maxFiles={3}
+                  maxSizeMb={settings.maxImageSizeMb}
+                />
+              </div>
+            </div>
+
+            <Button
+              size="lg"
+              className="w-full h-13 text-base bg-emerald-600 hover:bg-emerald-700"
+              disabled={submitting}
+              onClick={handleHandoverReturn}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Continuing Trip...
+                </>
+              ) : (
+                "Confirm Return & Continue Trip"
+              )}
+            </Button>
           </div>
         )}
 

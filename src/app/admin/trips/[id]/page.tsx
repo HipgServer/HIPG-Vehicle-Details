@@ -46,6 +46,21 @@ interface TripDetail {
   specialNotes?: string;
   closureMethod?: string;
   closureReason?: string;
+  handovers?: Array<{
+    handoverId: string;
+    status: "HANDED_OVER" | "RETURNED";
+    toDriverId?: { fullName: string; employeeId: string; phone?: string } | null;
+    toExternalName?: string;
+    specialNote?: string;
+    handedOverAt: string;
+    handoverOdometer?: number;
+    handoverImageId?: string;
+    returnedAt?: string;
+    returnOdometer?: number;
+    returnImageId?: string;
+    returnDamageNote?: string;
+    returnDamageImageIds?: string[];
+  }>;
   vehicleId: {
     vehicleNumber: string;
     vehicleType: string;
@@ -375,6 +390,113 @@ export default function AdminTripDetailPage() {
                 ))}
               </div>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Temporary Handovers Timeline */}
+      {trip.handovers && trip.handovers.length > 0 && (
+        <Card className="border-blue-200 bg-blue-50/30">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ArrowRightLeft className="h-4 w-4 text-[#1565d8]" />
+              Temporary Vehicle Handovers ({trip.handovers.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {trip.handovers.map((h) => {
+              const receiver =
+                h.toDriverId?.fullName || h.toExternalName || "External Person";
+              return (
+                <div
+                  key={h.handoverId}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-extrabold text-[#0b1f3a]">
+                        {h.handoverId} • Handed to: {receiver}
+                        {!h.toDriverId && (
+                          <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                            Not in List
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-slate-500">
+                        Out: {formatColomboDateTime(h.handedOverAt)}
+                        {h.returnedAt && ` • Returned: ${formatColomboDateTime(h.returnedAt)}`}
+                      </p>
+                    </div>
+                    <Badge variant={h.status === "RETURNED" ? "success" : "warning"}>
+                      {h.status === "RETURNED" ? "RETURNED" : "HANDED OVER"}
+                    </Badge>
+                  </div>
+
+                  {h.specialNote && (
+                    <p className="rounded-xl bg-slate-50 p-2.5 text-slate-700 border border-slate-100">
+                      <strong>Special Note:</strong> {h.specialNote}
+                    </p>
+                  )}
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {h.handoverImageId && (
+                      <div className="space-y-1">
+                        <p className="font-bold text-slate-700">
+                          Handover Meter{" "}
+                          {h.handoverOdometer !== undefined
+                            ? `(${h.handoverOdometer} km)`
+                            : ""}
+                        </p>
+                        <img
+                          src={`/api/images/${h.handoverImageId}`}
+                          alt="Handover meter"
+                          className="w-full h-44 object-cover rounded-xl border border-slate-200"
+                        />
+                      </div>
+                    )}
+                    {h.returnImageId && (
+                      <div className="space-y-1">
+                        <p className="font-bold text-slate-700">
+                          Return Meter{" "}
+                          {h.returnOdometer !== undefined
+                            ? `(${h.returnOdometer} km)`
+                            : ""}
+                        </p>
+                        <img
+                          src={`/api/images/${h.returnImageId}`}
+                          alt="Return meter"
+                          className="w-full h-44 object-cover rounded-xl border border-slate-200"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {(h.returnDamageNote ||
+                    (h.returnDamageImageIds && h.returnDamageImageIds.length > 0)) && (
+                    <div className="rounded-xl border border-red-200 bg-red-50/50 p-3 space-y-2">
+                      <p className="font-bold text-red-800">
+                        Damage Reported on Return
+                      </p>
+                      {h.returnDamageNote && (
+                        <p className="text-red-900">{h.returnDamageNote}</p>
+                      )}
+                      {h.returnDamageImageIds && h.returnDamageImageIds.length > 0 && (
+                        <div className="grid grid-cols-3 gap-2">
+                          {h.returnDamageImageIds.map((imgId) => (
+                            <img
+                              key={imgId}
+                              src={`/api/images/${imgId}`}
+                              alt="Handover damage"
+                              className="w-full h-28 object-cover rounded-lg border border-red-200"
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </CardContent>
         </Card>
       )}

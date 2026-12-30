@@ -46,6 +46,7 @@ export async function GET(
       .populate("driverId", "fullName employeeId phone department")
       .populate("completedBy", "fullName employeeId email")
       .populate("odometerSuppliedBy", "fullName employeeId")
+      .populate("handovers.toDriverId", "fullName employeeId phone")
       .lean();
 
     if (!trip) {

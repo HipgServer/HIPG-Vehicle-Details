@@ -66,6 +66,7 @@ export async function GET(req: NextRequest) {
       tripStatus: "ACTIVE",
     })
       .populate({ path: "driverId", model: Driver, select: "fullName employeeId" })
+      .populate({ path: "handovers.toDriverId", model: Driver, select: "fullName employeeId" })
       .lean();
 
     const setting = await Setting.findOne({ key: "GLOBAL" }).lean();
@@ -102,6 +103,26 @@ export async function GET(req: NextRequest) {
                   employeeId: (activeTrip.driverId as unknown as { employeeId: string }).employeeId,
                 }
               : null,
+            activeHandover: (() => {
+              const open = (activeTrip.handovers || []).find(
+                (h) => h.status === "HANDED_OVER"
+              );
+              if (!open) return null;
+              const toDrv = open.toDriverId as unknown as
+                | { fullName?: string; employeeId?: string }
+                | null
+                | undefined;
+              return {
+                handoverId: open.handoverId,
+                receiverName: toDrv?.fullName || open.toExternalName || "External Driver",
+                isExternal: !toDrv?.fullName,
+                specialNote: open.specialNote || "",
+                handedOverAt: open.handedOverAt,
+                handedOverColomboTime: formatColomboTime(open.handedOverAt),
+                handoverOdometer: open.handoverOdometer ?? null,
+              };
+            })(),
+            handoverCount: (activeTrip.handovers || []).length,
           }
         : null,
     });
