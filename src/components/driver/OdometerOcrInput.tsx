@@ -53,13 +53,13 @@ export function OdometerOcrInput({
   const runOcr = async (file: File) => {
     setScanning(true);
     setProgress(25);
-    setScanLabel("Scanning with PaddleOCR...");
+    setScanLabel("Scanning meter photo...");
     setStatus("idle");
     setCandidates([]);
     setConfidence(null);
 
     try {
-      // 1. Try self-hosted PaddleOCR microservice first via /api/ocr/odometer
+      // 1. Try server-side OCR first (Gemini AI → PaddleOCR) via /api/ocr/odometer
       const fd = new FormData();
       fd.append("file", file);
       if (startOdometer !== undefined) {
@@ -74,8 +74,9 @@ export function OdometerOcrInput({
       if (apiRes.ok) {
         const json = await apiRes.json();
         if (!json.fallback) {
+          const detectedEngine = json.engine || "Gemini AI";
           setProgress(100);
-          setEngineUsed("PaddleOCR");
+          setEngineUsed(detectedEngine);
           setConfidence(json.confidence ?? null);
           setCandidates(Array.isArray(json.candidates) ? json.candidates : []);
 
@@ -83,7 +84,7 @@ export function OdometerOcrInput({
             onChange(String(json.value));
             setStatus("success");
             toast.success(
-              `PaddleOCR detected: ${Number(json.value).toLocaleString()} km. Please verify.`
+              `${detectedEngine} detected: ${Number(json.value).toLocaleString()} km. Please verify.`
             );
           } else {
             setStatus("not_found");
