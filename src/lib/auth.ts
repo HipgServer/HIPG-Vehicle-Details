@@ -3,12 +3,22 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
 export const ADMIN_SESSION_COOKIE = "vdl_admin_session";
+export const DRIVER_SESSION_COOKIE = "vdl_driver_session";
 
 export interface AdminSessionPayload {
   userId: string;
   email: string;
   fullName: string;
   role: "SUPER_ADMIN" | "ADMIN" | "VIEWER";
+}
+
+export interface DriverSessionPayload {
+  driverId: string;
+  username: string;
+  fullName: string;
+  employeeId: string;
+  phone: string;
+  department: string;
 }
 
 function getJwtSecret(): Uint8Array {
@@ -25,7 +35,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 export async function signAdminToken(payload: AdminSessionPayload): Promise<string> {
-  return new SignJWT({ ...payload })
+  return new SignJWT({ ...payload, kind: "ADMIN" })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("12h")
@@ -35,6 +45,7 @@ export async function signAdminToken(payload: AdminSessionPayload): Promise<stri
 export async function verifyAdminToken(token: string): Promise<AdminSessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecret());
+    if (payload.kind && payload.kind !== "ADMIN") return null;
     if (!payload.userId || !payload.email) return null;
     return {
       userId: String(payload.userId),
@@ -54,3 +65,35 @@ export async function getAdminSession(): Promise<AdminSessionPayload | null> {
   return verifyAdminToken(token);
 }
 
+export async function signDriverToken(payload: DriverSessionPayload): Promise<string> {
+  return new SignJWT({ ...payload, kind: "DRIVER" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("90d")
+    .sign(getJwtSecret());
+}
+
+export async function verifyDriverToken(token: string): Promise<DriverSessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret());
+    if (payload.kind !== "DRIVER") return null;
+    if (!payload.driverId || !payload.username) return null;
+    return {
+      driverId: String(payload.driverId),
+      username: String(payload.username),
+      fullName: String(payload.fullName || "Driver"),
+      employeeId: String(payload.employeeId || ""),
+      phone: String(payload.phone || ""),
+      department: String(payload.department || "Operations"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getDriverSession(): Promise<DriverSessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(DRIVER_SESSION_COOKIE)?.value;
+  if (!token) return null;
+  return verifyDriverToken(token);
+}

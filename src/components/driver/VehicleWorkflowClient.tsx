@@ -13,6 +13,7 @@ import {
   Fuel,
   Gauge,
   Loader2,
+  LogOut,
   ShieldAlert,
   Sparkles,
   Truck,
@@ -23,10 +24,12 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
-import { DriverSearchSelect, type DriverOption } from "./DriverSearchSelect";
+import { DriverAuthPanel, type AuthenticatedDriver } from "./DriverAuthPanel";
 import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
 import { ImageCaptureInput } from "./ImageCaptureInput";
 import { cn } from "@/lib/utils";
+
+const DRIVER_CACHE_KEY = "vdl_driver_cache";
 
 interface VehicleData {
   _id: string;
@@ -119,7 +122,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
   const [stage, setStage] = useState<WorkflowStage>("LOADING");
   const [errorMsg, setErrorMsg] = useState("");
   const [data, setData] = useState<LookupResponse | null>(null);
-  const [selectedDriver, setSelectedDriver] = useState<DriverOption | null>(null);
+  const [selectedDriver, setSelectedDriver] = useState<AuthenticatedDriver | null>(null);
 
   // Start trip fields
   const [startFuelLevel, setStartFuelLevel] = useState<FuelLevelOption>("1/2");
@@ -155,36 +158,89 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
   const [lastCompletedDistance, setLastCompletedDistance] = useState<number | null>(null);
   const [lastCompletedMessage, setLastCompletedMessage] = useState("");
 
-  const loadVehicle = useCallback(async (skipDetailsIfNoTrip = false) => {
-    setStage("LOADING");
-    try {
-      const decoded = decodeURIComponent(token);
-      const query = decoded.startsWith("manual-")
-        ? `vehicleNumber=${encodeURIComponent(decoded.replace(/^manual-/, ""))}`
-        : `token=${encodeURIComponent(decoded)}`;
-
-      const res = await fetch(`/api/vehicles/lookup?${query}`, { cache: "no-store" });
-      const json = await res.json();
-
-      if (!res.ok) {
-        setErrorMsg(json.error || "Unable to identify vehicle.");
-        setStage("ERROR");
-        return;
-      }
-
-      setData(json);
-      setFuelType(json.vehicle.fuelType || "Diesel");
-
-      if (!json.activeTrip) {
-        setStage(skipDetailsIfNoTrip ? "SELECT_DRIVER" : "VEHICLE_DETAILS");
+  const routeByDriverAndTrip = useCallback(
+    (driver: AuthenticatedDriver, trip: ActiveTripData | null) => {
+      if (!trip) {
+        setStage("NEW_TRIP");
+      } else if (trip.driver && driver._id === trip.driver._id) {
+        setStage("ACTIVE_TRIP_SAME_DRIVER");
       } else {
-        setStage("VEHICLE_DETAILS");
+        setStage("PREVIOUS_TRIP_UNFINISHED");
       }
-    } catch {
-      setErrorMsg("Network error while connecting to server.");
-      setStage("ERROR");
-    }
-  }, [token]);
+    },
+    []
+  );
+
+  const loadVehicle = useCallback(
+    async (skipDetailsIfNoTrip = false) => {
+      setStage("LOADING");
+      try {
+        const decoded = decodeURIComponent(token);
+        const query = decoded.startsWith("manual-")
+          ? `vehicleNumber=${encodeURIComponent(decoded.replace(/^manual-/, ""))}`
+          : `token=${encodeURIComponent(decoded)}`;
+
+        const [res, meRes] = await Promise.all([
+          fetch(`/api/vehicles/lookup?${query}`, { cache: "no-store" }),
+          fetch("/api/driver/auth/me", { cache: "no-store" }).catch(() => null),
+        ]);
+        const json = await res.json();
+
+        if (!res.ok) {
+          setErrorMsg(json.error || "Unable to identify vehicle.");
+          setStage("ERROR");
+          return;
+        }
+
+        let activeDriver: AuthenticatedDriver | null = null;
+        if (meRes && meRes.ok) {
+          const meJson = await meRes.json();
+          if (meJson.driver) {
+            activeDriver = meJson.driver;
+            try {
+              localStorage.setItem(DRIVER_CACHE_KEY, JSON.stringify(meJson.driver));
+            } catch {}
+          } else {
+            try {
+              localStorage.removeItem(DRIVER_CACHE_KEY);
+            } catch {}
+          }
+        } else {
+          // Offline/network hiccup fallback to cached driver profile
+          try {
+            const raw = localStorage.getItem(DRIVER_CACHE_KEY);
+            if (raw) activeDriver = JSON.parse(raw);
+          } catch {}
+        }
+
+        setSelectedDriver(activeDriver);
+        setData(json);
+        setFuelType(json.vehicle.fuelType || "Diesel");
+
+        if (skipDetailsIfNoTrip && !json.activeTrip) {
+          setStage(activeDriver ? "NEW_TRIP" : "SELECT_DRIVER");
+        } else {
+          setStage("VEHICLE_DETAILS");
+        }
+      } catch {
+        setErrorMsg("Network error while connecting to server.");
+        setStage("ERROR");
+      }
+    },
+    [token]
+  );
+
+  const handleDriverLogout = async () => {
+    try {
+      await fetch("/api/driver/auth/logout", { method: "POST" });
+    } catch {}
+    try {
+      localStorage.removeItem(DRIVER_CACHE_KEY);
+    } catch {}
+    setSelectedDriver(null);
+    toast.success("Logged out. Next driver can now sign in.");
+    setStage("SELECT_DRIVER");
+  };
 
   useEffect(() => {
     loadVehicle();
@@ -354,7 +410,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     LOADING: "",
     ERROR: "",
     VEHICLE_DETAILS: "Vehicle Details",
-    SELECT_DRIVER: "Select Driver",
+    SELECT_DRIVER: "Driver Login",
     NEW_TRIP: "Start Trip",
     ACTIVE_TRIP_SAME_DRIVER: "Trip In Progress",
     COMPLETE_MY_TRIP: "Complete Trip",
@@ -365,10 +421,10 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
 
   const handleBack = () => {
     if (stage === "SELECT_DRIVER") setStage("VEHICLE_DETAILS");
-    else if (stage === "NEW_TRIP") setStage("SELECT_DRIVER");
+    else if (stage === "NEW_TRIP") setStage("VEHICLE_DETAILS");
     else if (stage === "COMPLETE_MY_TRIP") setStage("ACTIVE_TRIP_SAME_DRIVER");
     else if (stage === "PREVIOUS_TRIP_UNFINISHED" || stage === "ACTIVE_TRIP_SAME_DRIVER")
-      setStage("SELECT_DRIVER");
+      setStage("VEHICLE_DETAILS");
     else window.location.href = "/";
   };
 
@@ -376,7 +432,7 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
     <div className="min-h-screen bg-[#f4f7fc] pb-10">
       {/* Clean White Mobile Top Bar matching reference mockup */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100">
-        <div className="mx-auto flex max-w-md items-center gap-3 px-4 py-3.5">
+        <div className="mx-auto flex max-w-md items-center gap-2 px-4 py-3.5">
           <button
             type="button"
             onClick={handleBack}
@@ -385,9 +441,22 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <h1 className="flex-1 text-center pr-8 text-base font-extrabold text-[#0b1f3a]">
+          <h1 className="flex-1 text-center text-base font-extrabold text-[#0b1f3a]">
             {headerTitle[stage]}
           </h1>
+          {selectedDriver && stage !== "SELECT_DRIVER" ? (
+            <button
+              type="button"
+              onClick={handleDriverLogout}
+              title="Logout / Switch Driver"
+              className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100 cursor-pointer"
+            >
+              <LogOut className="h-3 w-3" />
+              Logout
+            </button>
+          ) : (
+            <div className="w-8" />
+          )}
         </div>
       </header>
 
@@ -447,47 +516,52 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
               </div>
             </div>
 
+            {selectedDriver && (
+              <div className="flex items-center justify-between rounded-2xl bg-[#edf4ff] border border-blue-100 px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <User className="h-4 w-4 text-[#1565d8] shrink-0" />
+                  <span className="truncate font-bold text-[#0b1f3a]">
+                    {selectedDriver.fullName}
+                    {selectedDriver.username ? ` (@${selectedDriver.username})` : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDriverLogout}
+                  className="font-bold text-red-600 hover:underline shrink-0 ml-2 cursor-pointer"
+                >
+                  Switch
+                </button>
+              </div>
+            )}
+
             <Button
               size="lg"
               className="w-full h-13 text-base"
-              onClick={() => setStage("SELECT_DRIVER")}
+              onClick={() => {
+                if (selectedDriver) {
+                  routeByDriverAndTrip(selectedDriver, activeTrip);
+                } else {
+                  setStage("SELECT_DRIVER");
+                }
+              }}
             >
-              Continue
+              {selectedDriver ? "Continue" : "Login / Register to Continue"}
             </Button>
           </div>
         )}
 
-        {/* STEP 2: SELECT DRIVER */}
+        {/* STEP 2: DRIVER LOGIN / REGISTER (4-DIGIT PIN + REMEMBERED SESSION) */}
         {stage === "SELECT_DRIVER" && (
-          <div className="space-y-4">
-            <DriverSearchSelect
-              inlineList
-              value={selectedDriver?._id || ""}
-              onSelect={setSelectedDriver}
-              placeholder="Search driver..."
-            />
-
-            <Button
-              size="lg"
-              className="w-full h-13 text-base"
-              disabled={!selectedDriver}
-              onClick={() => {
-                if (!selectedDriver) return;
-                if (!activeTrip) {
-                  setStage("NEW_TRIP");
-                } else if (
-                  activeTrip.driver &&
-                  selectedDriver._id === activeTrip.driver._id
-                ) {
-                  setStage("ACTIVE_TRIP_SAME_DRIVER");
-                } else {
-                  setStage("PREVIOUS_TRIP_UNFINISHED");
-                }
-              }}
-            >
-              Next
-            </Button>
-          </div>
+          <DriverAuthPanel
+            onAuthenticated={(driver) => {
+              setSelectedDriver(driver);
+              try {
+                localStorage.setItem(DRIVER_CACHE_KEY, JSON.stringify(driver));
+              } catch {}
+              routeByDriverAndTrip(driver, activeTrip);
+            }}
+          />
         )}
 
         {/* STEP 3A: START TRIP (NO ACTIVE TRIP) */}

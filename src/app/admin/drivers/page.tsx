@@ -13,6 +13,7 @@ interface DriverItem {
   _id: string;
   fullName: string;
   employeeId: string;
+  username?: string;
   phone: string;
   department: string;
   status: "ACTIVE" | "INACTIVE";
@@ -128,6 +129,7 @@ export default function AdminDriversPage() {
               <thead className="bg-slate-100 text-xs uppercase text-slate-600">
                 <tr>
                   <th className="px-4 py-3">Driver</th>
+                  <th className="px-4 py-3">Username</th>
                   <th className="px-4 py-3">Employee ID</th>
                   <th className="px-4 py-3">Phone</th>
                   <th className="px-4 py-3">Department</th>
@@ -141,6 +143,9 @@ export default function AdminDriversPage() {
                     <td className="px-4 py-3 font-bold text-[#0f294a] flex items-center gap-2">
                       <Users className="h-4 w-4 text-sky-600" />
                       {d.fullName}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-600">
+                      {d.username ? `@${d.username}` : "—"}
                     </td>
                     <td className="px-4 py-3 font-mono font-semibold">{d.employeeId}</td>
                     <td className="px-4 py-3">{d.phone}</td>
