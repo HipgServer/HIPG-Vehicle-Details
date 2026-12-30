@@ -28,6 +28,7 @@ import { DriverAuthPanel, type AuthenticatedDriver } from "./DriverAuthPanel";
 import { FuelGaugeInput, type FuelLevelOption } from "./FuelGaugeInput";
 import { ImageCaptureInput } from "./ImageCaptureInput";
 import { OdometerOcrInput } from "./OdometerOcrInput";
+import { compressImageForUpload } from "@/lib/image-compress";
 import { cn } from "@/lib/utils";
 
 const DRIVER_CACHE_KEY = "vdl_driver_cache";
@@ -293,11 +294,27 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       fd.append("startOdometer", startOdometer);
       fd.append("startFuelNotes", startFuelNotes);
       fd.append("idempotencyKey", `start-${data.vehicle._id}-${Date.now()}`);
-      fd.append("startFuelImage", startFuelImage);
-      if (startOdometerImage) fd.append("startOdometerImage", startOdometerImage);
+      const compressedStartFuel = await compressImageForUpload(startFuelImage);
+      fd.append("startFuelImage", compressedStartFuel);
+      // Only send odometer image separately if it is a different file (prevents double payload on Vercel)
+      if (startOdometerImage && startOdometerImage !== startFuelImage) {
+        const compressedStartOdo = await compressImageForUpload(startOdometerImage);
+        fd.append("startOdometerImage", compressedStartOdo);
+      }
 
       const res = await fetch("/api/trips/start", { method: "POST", body: fd });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: { error?: string; code?: string } = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = {
+          error:
+            res.status === 413
+              ? "Photo is too large for upload. Please try a smaller photo."
+              : `Server error (${res.status})`,
+        };
+      }
 
       if (!res.ok) {
         toast.error(json.error || "Failed to start trip.");
@@ -308,8 +325,10 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       toast.success("Vehicle trip started successfully.");
       await loadVehicle();
       setStage("ACTIVE_TRIP_SAME_DRIVER");
-    } catch {
-      toast.error("Upload or network error. Please try again.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? `Upload error: ${err.message}` : "Upload or network error. Please try again."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -349,14 +368,34 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       fd.append("problemDescription", problemDescription);
       fd.append("specialNotes", specialNotes);
       fd.append("idempotencyKey", `complete-${data.activeTrip._id}-${Date.now()}`);
-      fd.append("endFuelImage", endFuelImage);
-      if (endOdometerImage) fd.append("endOdometerImage", endOdometerImage);
-      if (fuelReceiptImage) fd.append("fuelReceiptImage", fuelReceiptImage);
-      if (cleaningImage) fd.append("cleaningImage", cleaningImage);
-      if (conditionImage) fd.append("conditionImage", conditionImage);
+      const compressedEndFuel = await compressImageForUpload(endFuelImage);
+      fd.append("endFuelImage", compressedEndFuel);
+      if (endOdometerImage && endOdometerImage !== endFuelImage) {
+        fd.append("endOdometerImage", await compressImageForUpload(endOdometerImage));
+      }
+      if (fuelReceiptImage) {
+        fd.append("fuelReceiptImage", await compressImageForUpload(fuelReceiptImage));
+      }
+      if (cleaningImage) {
+        fd.append("cleaningImage", await compressImageForUpload(cleaningImage));
+      }
+      if (conditionImage) {
+        fd.append("conditionImage", await compressImageForUpload(conditionImage));
+      }
 
       const res = await fetch("/api/trips/complete", { method: "POST", body: fd });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: { error?: string; message?: string } = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = {
+          error:
+            res.status === 413
+              ? "Photo is too large for upload. Please try a smaller photo."
+              : `Server error (${res.status})`,
+        };
+      }
 
       if (!res.ok) {
         toast.error(json.error || "Failed to complete trip.");
@@ -364,12 +403,16 @@ export function VehicleWorkflowClient({ token }: { token: string }) {
       }
 
       setLastCompletedDistance(endOdoNum - data.activeTrip.startOdometer);
-      setLastCompletedMessage(json.message);
-      toast.success(json.message);
+      setLastCompletedMessage(json.message || "Trip completed successfully.");
+      toast.success(json.message || "Trip completed successfully.");
       resetCompleteForm();
       setStage(isCrossDriver ? "PREVIOUS_TRIP_COMPLETED_PROMPT" : "TRIP_COMPLETED_SUCCESS");
-    } catch {
-      toast.error("Failed to upload images or complete trip. Please retry.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? `Upload error: ${err.message}`
+          : "Failed to upload images or complete trip. Please retry."
+      );
     } finally {
       setSubmitting(false);
     }

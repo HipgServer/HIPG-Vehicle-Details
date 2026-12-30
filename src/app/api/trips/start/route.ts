@@ -133,7 +133,11 @@ export async function POST(req: NextRequest) {
     }
 
     const startOdometerFile = formData.get("startOdometerImage") as File | null;
-    if (setting?.requireOdometerPhoto && (!startOdometerFile || startOdometerFile.size === 0)) {
+    if (
+      setting?.requireOdometerPhoto &&
+      (!startOdometerFile || startOdometerFile.size === 0) &&
+      (!startFuelFile || startFuelFile.size === 0)
+    ) {
       return NextResponse.json(
         { error: "Starting odometer photo is required by administrator settings." },
         { status: 400 }
