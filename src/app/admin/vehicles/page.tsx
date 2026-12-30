@@ -22,6 +22,8 @@ interface VehicleItem {
   description?: string;
   notes?: string;
   status: "AVAILABLE" | "IN_USE" | "MAINTENANCE" | "INACTIVE";
+  sentForMaintenanceAt?: string | null;
+  maintenanceNote?: string;
 }
 
 export default function AdminVehiclesPage() {
@@ -51,6 +53,8 @@ export default function AdminVehiclesPage() {
     description: "",
     notes: "",
     status: "AVAILABLE" as VehicleItem["status"],
+    sentForMaintenanceAt: "",
+    maintenanceNote: "",
   });
 
   const loadData = async () => {
@@ -92,6 +96,8 @@ export default function AdminVehiclesPage() {
       description: "",
       notes: "",
       status: "AVAILABLE",
+      sentForMaintenanceAt: "",
+      maintenanceNote: "",
     });
     setModalOpen(true);
   };
@@ -109,6 +115,10 @@ export default function AdminVehiclesPage() {
       description: v.description || "",
       notes: v.notes || "",
       status: v.status,
+      sentForMaintenanceAt: v.sentForMaintenanceAt
+        ? new Date(v.sentForMaintenanceAt).toISOString().slice(0, 10)
+        : "",
+      maintenanceNote: v.maintenanceNote || "",
     });
     setModalOpen(true);
   };
@@ -346,6 +356,55 @@ export default function AdminVehiclesPage() {
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}
                   />
                 </div>
+
+                {editingId && (
+                  <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
+                    <div className="space-y-1">
+                      <Label>Vehicle Status</Label>
+                      <select
+                        value={form.status}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            status: e.target.value as VehicleItem["status"],
+                          })
+                        }
+                        className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      >
+                        <option value="AVAILABLE">AVAILABLE</option>
+                        <option value="MAINTENANCE">MAINTENANCE (Breakdown)</option>
+                        <option value="INACTIVE">INACTIVE</option>
+                      </select>
+                    </div>
+                    {form.status === "MAINTENANCE" && (
+                      <>
+                        <div className="space-y-1">
+                          <Label>Date Sent for Repair</Label>
+                          <Input
+                            type="date"
+                            value={form.sentForMaintenanceAt}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                sentForMaintenanceAt: e.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Breakdown Reason / Workshop Details</Label>
+                          <Textarea
+                            placeholder="e.g. Engine issue — sent to Lanka Motors workshop"
+                            value={form.maintenanceNote}
+                            onChange={(e) =>
+                              setForm({ ...form, maintenanceNote: e.target.value })
+                            }
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>

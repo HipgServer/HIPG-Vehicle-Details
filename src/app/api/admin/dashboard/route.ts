@@ -79,7 +79,7 @@ export async function GET() {
         .populate("completedBy", "fullName employeeId")
         .lean(),
       Vehicle.find({ status: { $ne: "INACTIVE" } })
-        .select("vehicleNumber vehicleType brand model status fuelType")
+        .select("vehicleNumber vehicleType brand model status fuelType vendor sentForMaintenanceAt maintenanceNote")
         .sort({ vehicleNumber: 1 })
         .lean(),
       AuditLog.find().sort({ timestamp: -1 }).limit(15).lean(),
@@ -155,6 +155,8 @@ export async function GET() {
       .populate("driverId", "fullName employeeId")
       .lean();
 
+    const breakdownVehicles = vehicles.filter((v) => v.status === "MAINTENANCE");
+
     return NextResponse.json({
       stats: {
         totalVehicles,
@@ -174,6 +176,7 @@ export async function GET() {
       activeTrips,
       recentCompletedTrips,
       vehicles,
+      breakdownVehicles,
       recentActivities,
       fuelAlerts,
       maintenanceAlerts: maintenanceAlertsTrips,

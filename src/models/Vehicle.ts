@@ -19,6 +19,8 @@ export interface IVehicle {
   qrTokenLastRotatedAt?: Date;
   status: VehicleStatus;
   activeTripId?: Types.ObjectId | null;
+  sentForMaintenanceAt?: Date | null;
+  maintenanceNote?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +51,8 @@ const VehicleSchema = new Schema<IVehicle>(
       index: true,
     },
     activeTripId: { type: Schema.Types.ObjectId, ref: "Trip", default: null },
+    sentForMaintenanceAt: { type: Date, default: null },
+    maintenanceNote: { type: String, trim: true, default: "" },
   },
   { timestamps: true }
 );

@@ -16,6 +16,8 @@ const updateVehicleSchema = z.object({
   description: z.string().max(500).optional(),
   notes: z.string().max(500).optional(),
   status: z.enum(["AVAILABLE", "IN_USE", "MAINTENANCE", "INACTIVE"]).optional(),
+  maintenanceNote: z.string().max(500).optional(),
+  sentForMaintenanceAt: z.string().optional().nullable(),
 });
 
 export async function GET(
@@ -87,7 +89,20 @@ export async function PATCH(
       status: existing.status,
     };
 
+    const wasStatus = existing.status;
     Object.assign(existing, parsed.data);
+
+    // Automatically track when a vehicle is sent for maintenance/breakdown
+    if (parsed.data.status === "MAINTENANCE") {
+      if (parsed.data.sentForMaintenanceAt) {
+        existing.sentForMaintenanceAt = new Date(parsed.data.sentForMaintenanceAt);
+      } else if (wasStatus !== "MAINTENANCE" || !existing.sentForMaintenanceAt) {
+        existing.sentForMaintenanceAt = new Date();
+      }
+    } else if (parsed.data.status === "AVAILABLE") {
+      existing.sentForMaintenanceAt = null;
+      existing.maintenanceNote = "";
+    }
     await existing.save();
 
     await recordAudit({

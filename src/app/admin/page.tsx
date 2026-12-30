@@ -20,6 +20,7 @@ import {
   Activity,
   CheckCircle2,
   Loader2,
+  Wrench,
 } from "lucide-react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { formatColomboDateTime } from "@/lib/time";
@@ -46,6 +47,16 @@ interface DashboardData {
     tripStartTimestamp: string;
     vehicleId: { vehicleNumber: string; vehicleType: string };
     driverId: { fullName: string; employeeId: string };
+  }>;
+  breakdownVehicles?: Array<{
+    _id: string;
+    vehicleNumber: string;
+    vehicleType: string;
+    brand: string;
+    model: string;
+    vendor?: string;
+    sentForMaintenanceAt?: string | null;
+    maintenanceNote?: string;
   }>;
   recentActivities: Array<{
     _id: string;
@@ -234,6 +245,84 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Breakdown / Under Maintenance Vehicles Card */}
+      <div className="rounded-3xl bg-white p-5 border border-red-200/80 shadow-xs space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="flex items-center gap-2 text-base font-extrabold text-[#0b1f3a]">
+            <Wrench className="h-4 w-4 text-red-600" />
+            Breakdown / Under Maintenance Vehicles (
+            {(data.breakdownVehicles || []).length})
+          </h3>
+          <Link
+            href="/admin/vehicles"
+            className="text-xs font-bold text-[#1565d8] hover:underline"
+          >
+            Manage Vehicles
+          </Link>
+        </div>
+
+        {!data.breakdownVehicles || data.breakdownVehicles.length === 0 ? (
+          <p className="py-5 text-center text-xs text-slate-500">
+            No breakdown vehicles right now. All active vehicles are operational.
+          </p>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {data.breakdownVehicles.map((v) => {
+              const daysOut = v.sentForMaintenanceAt
+                ? Math.max(
+                    0,
+                    Math.floor(
+                      (Date.now() - new Date(v.sentForMaintenanceAt).getTime()) /
+                        86_400_000
+                    )
+                  )
+                : null;
+              return (
+                <div
+                  key={v._id}
+                  className="rounded-2xl border border-red-200 bg-red-50/60 p-4 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-extrabold text-red-900">
+                        {v.vehicleNumber}
+                      </p>
+                      <p className="text-slate-600">
+                        {v.vehicleType} • {v.brand} {v.model}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700">
+                      MAINTENANCE
+                    </span>
+                  </div>
+                  {v.vendor && (
+                    <p className="text-slate-700">
+                      Vendor: <strong>{v.vendor}</strong>
+                    </p>
+                  )}
+                  <p className="text-slate-700">
+                    Sent for Repair:{" "}
+                    <strong>
+                      {v.sentForMaintenanceAt
+                        ? formatColomboDateTime(v.sentForMaintenanceAt)
+                        : "Date not set"}
+                    </strong>
+                    {daysOut !== null && (
+                      <span className="ml-1 font-bold text-red-700">
+                        ({daysOut} {daysOut === 1 ? "day" : "days"})
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-slate-600">
+                    Reason: {v.maintenanceNote || "No details provided"}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Bottom Grid: Active Trips + Recent Activity */}

@@ -77,26 +77,48 @@ const REPORT_TYPES = [
   "Cross-Driver Trip Completion Report",
 ] as const;
 
-function formatDuration(startIso?: string, endIso?: string): string {
+function formatDurationHours(startIso?: string, endIso?: string): string {
   if (!startIso) return "—";
   if (!endIso) return "Active";
   const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
   if (!Number.isFinite(ms) || ms < 0) return "—";
-  const totalSeconds = Math.floor(ms / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
+  const hrs = ms / 3_600_000;
+  if (hrs >= 1) {
+    const rounded = Math.round(hrs * 10) / 10;
+    return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)} Hrs`;
+  }
+  const mins = Math.max(1, Math.round(ms / 60_000));
+  return `${(hrs).toFixed(2)} Hrs (${mins}m)`;
+}
+
+function getDurationHoursNum(startIso?: string, endIso?: string): number {
+  if (!startIso || !endIso) return 0;
+  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return 0;
+  return ms / 3_600_000;
+}
+
+function toDateInputStr(d: Date): string {
+  return d.toISOString().slice(0, 10);
 }
 
 export default function AdminReportsPage() {
   const [reportType, setReportType] = useState<string>(REPORT_TYPES[0]);
+  const [vehicleId, setVehicleId] = useState("ALL");
+  const [vehiclesList, setVehiclesList] = useState<
+    Array<{ _id: string; vehicleNumber: string; vehicleType: string; vendor?: string }>
+  >([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [data, setData] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/admin/vehicles")
+      .then((r) => (r.ok ? r.json() : { vehicles: [] }))
+      .then((j) => setVehiclesList(j.vehicles || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -105,6 +127,7 @@ export default function AdminReportsPage() {
         const params = new URLSearchParams();
         if (from) params.set("from", from);
         if (to) params.set("to", to);
+        if (vehicleId && vehicleId !== "ALL") params.set("vehicleId", vehicleId);
         const res = await fetch(`/api/admin/reports?${params.toString()}`);
         if (res.ok) {
           setData(await res.json());
@@ -114,7 +137,28 @@ export default function AdminReportsPage() {
       }
     };
     load();
-  }, [from, to]);
+  }, [from, to, vehicleId]);
+
+  const applyQuickRange = (mode: "all" | "today" | "week" | "month") => {
+    const now = new Date();
+    if (mode === "all") {
+      setFrom("");
+      setTo("");
+    } else if (mode === "today") {
+      const s = toDateInputStr(now);
+      setFrom(s);
+      setTo(s);
+    } else if (mode === "week") {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      setFrom(toDateInputStr(start));
+      setTo(toDateInputStr(now));
+    } else {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      setFrom(toDateInputStr(start));
+      setTo(toDateInputStr(now));
+    }
+  };
 
   const filteredTrips = (data?.trips || []).filter((t) => {
     if (reportType === "Cross-Driver Trip Completion Report") {
@@ -162,14 +206,19 @@ export default function AdminReportsPage() {
     const completedCnt = filteredTrips.filter((t) => t.tripStatus === "COMPLETED").length;
     const totalDist = filteredTrips.reduce((s, t) => s + (t.distanceTravelled || 0), 0);
     const totalFuel = filteredTrips.reduce((s, t) => s + (t.fuelQuantity || 0), 0);
+    const totalHrs = filteredTrips.reduce(
+      (s, t) => s + getDurationHoursNum(t.tripStartTimestamp, t.closureTimestamp),
+      0
+    );
 
     const kpis = [
       { label: "TOTAL TRIPS", value: String(filteredTrips.length) },
       { label: "COMPLETED", value: String(completedCnt) },
+      { label: "TOTAL HOURS", value: `${totalHrs.toFixed(1)} Hrs` },
       { label: "TOTAL DISTANCE", value: `${totalDist.toLocaleString()} km` },
-      { label: "TOTAL FUEL ADDED", value: `${totalFuel.toLocaleString()} L` },
+      { label: "FUEL ADDED", value: `${totalFuel.toLocaleString()} L` },
     ];
-    const boxW = (pageWidth - 28 - 9) / 4;
+    const boxW = (pageWidth - 28 - 12) / 5;
     kpis.forEach((k, i) => {
       const x = 14 + i * (boxW + 3);
       doc.setFillColor(244, 247, 252);
@@ -246,7 +295,7 @@ export default function AdminReportsPage() {
           t.tripDate,
           t.tripStartTimestamp ? formatColomboTime(t.tripStartTimestamp) : "-",
           t.closureTimestamp ? formatColomboTime(t.closureTimestamp) : "-",
-          formatDuration(t.tripStartTimestamp, t.closureTimestamp),
+          formatDurationHours(t.tripStartTimestamp, t.closureTimestamp),
           t.vehicleId?.vehicleNumber || "-",
           t.vehicleId?.vendor || "-",
           t.driverId?.fullName || "-",
@@ -291,7 +340,10 @@ export default function AdminReportsPage() {
         "End Time (SL)": t.closureTimestamp
           ? formatColomboTime(t.closureTimestamp)
           : "-",
-        Duration: formatDuration(t.tripStartTimestamp, t.closureTimestamp),
+        Duration: formatDurationHours(t.tripStartTimestamp, t.closureTimestamp),
+        "Duration (Hrs)": Number(
+          getDurationHoursNum(t.tripStartTimestamp, t.closureTimestamp).toFixed(2)
+        ),
         Vehicle: t.vehicleId?.vehicleNumber || "-",
         Type: t.vehicleId?.vehicleType || "-",
         Vendor: t.vehicleId?.vendor || "-",
@@ -320,37 +372,70 @@ export default function AdminReportsPage() {
       subtitle="Generate fleet usage, fuel, odometer, cleaning, maintenance, and cross-driver reports"
     >
       <Card>
-        <CardContent className="p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-          <div className="space-y-1">
-            <Label>Report Type</Label>
-            <select
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value)}
-              className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
-            >
-              {REPORT_TYPES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+        <CardContent className="p-4 space-y-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div className="space-y-1">
+              <Label>Report Type</Label>
+              <select
+                value={reportType}
+                onChange={(e) => setReportType(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+              >
+                {REPORT_TYPES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label>Vehicle Filter</Label>
+              <select
+                value={vehicleId}
+                onChange={(e) => setVehicleId(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+              >
+                <option value="ALL">All Vehicles</option>
+                {vehiclesList.map((v) => (
+                  <option key={v._id} value={v._id}>
+                    {v.vehicleNumber} ({v.vehicleType})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label>From Date</Label>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label>To Date</Label>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={exportPDF}>
+                <FileDown className="h-4 w-4" />
+                PDF
+              </Button>
+              <Button className="flex-1" onClick={exportExcel}>
+                <FileSpreadsheet className="h-4 w-4" />
+                Excel
+              </Button>
+            </div>
           </div>
-          <div className="space-y-1">
-            <Label>From Date</Label>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </div>
-          <div className="space-y-1">
-            <Label>To Date</Label>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={exportPDF}>
-              <FileDown className="h-4 w-4" />
-              PDF
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs font-semibold text-slate-500">Quick Summary:</span>
+            <Button variant="outline" size="sm" onClick={() => applyQuickRange("all")}>
+              All Time
             </Button>
-            <Button className="flex-1" onClick={exportExcel}>
-              <FileSpreadsheet className="h-4 w-4" />
-              Excel
+            <Button variant="outline" size="sm" onClick={() => applyQuickRange("today")}>
+              Today
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => applyQuickRange("week")}>
+              This Week
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => applyQuickRange("month")}>
+              This Month
             </Button>
           </div>
         </CardContent>
@@ -390,9 +475,16 @@ export default function AdminReportsPage() {
             </Card>
             <Card>
               <CardContent className="p-4">
-                <p className="text-xs text-slate-500">Cross-Driver Closed</p>
+                <p className="text-xs text-slate-500">Total Hours</p>
                 <p className="text-2xl font-extrabold text-purple-700">
-                  {data.summary.crossDriverTrips}
+                  {filteredTrips
+                    .reduce(
+                      (s, t) =>
+                        s + getDurationHoursNum(t.tripStartTimestamp, t.closureTimestamp),
+                      0
+                    )
+                    .toFixed(1)}{" "}
+                  Hrs
                 </p>
               </CardContent>
             </Card>
@@ -447,7 +539,7 @@ export default function AdminReportsPage() {
                       t.fuelQuantity && tankCap > 0
                         ? Math.round((t.fuelQuantity / tankCap) * 100)
                         : 0;
-                    const duration = formatDuration(
+                    const duration = formatDurationHours(
                       t.tripStartTimestamp,
                       t.closureTimestamp
                     );

@@ -252,6 +252,14 @@ export async function POST(req: NextRequest) {
           $set: {
             status: needsMaintenance ? "MAINTENANCE" : "AVAILABLE",
             activeTripId: null,
+            ...(needsMaintenance
+              ? {
+                  sentForMaintenanceAt: now,
+                  maintenanceNote:
+                    data.problemDescription ||
+                    `Reported as "${data.vehicleCondition}" when completing trip ${trip.tripId}`,
+                }
+              : {}),
           },
         },
         opts
