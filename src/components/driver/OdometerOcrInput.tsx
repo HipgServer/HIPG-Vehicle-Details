@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Input, Label } from "@/components/ui/input";
+import { readOdometerFromImage } from "@/lib/odometer-ocr";
 import { cn } from "@/lib/utils";
 
 interface OdometerOcrInputProps {
@@ -41,70 +42,40 @@ export function OdometerOcrInput({
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanLabel, setScanLabel] = useState("Reading digits...");
   const [progress, setProgress] = useState(0);
   const [candidates, setCandidates] = useState<number[]>([]);
   const [status, setStatus] = useState<"idle" | "success" | "not_found">("idle");
-  const [engineUsed, setEngineUsed] = useState<string>("Gemini AI");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confidence, setConfidence] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const runOcr = async (file: File) => {
     setScanning(true);
-    setProgress(35);
-    setScanLabel("Scanning with Gemini AI...");
+    setProgress(0);
     setStatus("idle");
-    setErrorMsg(null);
     setCandidates([]);
     setConfidence(null);
 
     try {
-      // Strictly call Gemini Vision AI (Tesseract fallback temporarily disabled)
-      const fd = new FormData();
-      fd.append("file", file);
-      if (startOdometer !== undefined) {
-        fd.append("minExpected", String(startOdometer));
-      }
-
-      const apiRes = await fetch("/api/ocr/odometer", {
-        method: "POST",
-        body: fd,
+      // Run free, reliable in-browser Tesseract.js OCR (Gemini API currently on hold)
+      const result = await readOdometerFromImage(file, {
+        minExpected: startOdometer,
+        onProgress: (p) => setProgress(p),
       });
 
-      const json = await apiRes.json();
+      setConfidence(result.confidence);
+      setCandidates(result.candidates);
 
-      if (!apiRes.ok) {
-        const msg = json?.error || `Gemini AI failed (HTTP ${apiRes.status})`;
-        setStatus("not_found");
-        setErrorMsg(msg);
-        toast.error(msg);
-        return;
-      }
-
-      const detectedEngine = json.engine || "Gemini AI";
-      setProgress(100);
-      setEngineUsed(detectedEngine);
-      setConfidence(json.confidence ?? null);
-      setCandidates(Array.isArray(json.candidates) ? json.candidates : []);
-
-      if (json.value !== null && json.value !== undefined) {
-        onChange(String(json.value));
+      if (result.value !== null) {
+        onChange(String(result.value));
         setStatus("success");
-        toast.success(
-          `${detectedEngine} detected: ${Number(json.value).toLocaleString()} km. Please verify.`
-        );
+        toast.success(`Odometer detected: ${result.value.toLocaleString()} km. Please verify.`);
       } else {
         setStatus("not_found");
-        setErrorMsg("Gemini AI could not read digits clearly. Please enter manually.");
-        toast.warning("Could not read digits clearly. Please enter manually.");
+        toast.warning("Could not read digits clearly. Please enter the reading manually.");
       }
-    } catch (err) {
-      const msg =
-        err instanceof Error ? `Scan error: ${err.message}` : "Gemini AI scan failed.";
+    } catch {
       setStatus("not_found");
-      setErrorMsg(msg);
-      toast.error(msg);
+      toast.error("OCR scan failed. Please enter the odometer reading manually.");
     } finally {
       setScanning(false);
     }
@@ -143,7 +114,7 @@ export function OdometerOcrInput({
         </Label>
         <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1565d8]">
           <ScanText className="h-3 w-3" />
-          {engineUsed}
+          Auto OCR
         </span>
       </div>
 
@@ -201,7 +172,7 @@ export function OdometerOcrInput({
               <>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-[#1565d8]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  {scanLabel} {progress > 0 ? `${progress}%` : ""}
+                  Reading digits... {progress}%
                 </p>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                   <div
@@ -213,12 +184,12 @@ export function OdometerOcrInput({
             ) : status === "success" ? (
               <p className="flex items-center gap-1 text-xs font-bold text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                {engineUsed} detected{confidence !== null ? ` (${confidence}%)` : ""} — verify below
+                Detected{confidence !== null ? ` (${confidence}%)` : ""} — verify below
               </p>
             ) : status === "not_found" ? (
-              <p className="flex items-start gap-1 text-xs font-semibold text-red-700 break-words">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                <span>{errorMsg || "Digits unclear — type manually or retake"}</span>
+              <p className="flex items-center gap-1 text-xs font-semibold text-amber-700">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                Digits unclear — type manually or retake
               </p>
             ) : photoFile ? (
               <p className="truncate text-xs text-slate-600">{photoFile.name}</p>
